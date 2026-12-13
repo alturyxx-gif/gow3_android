@@ -205,6 +205,25 @@ internal object LaunchParams {
             defaultValue = "1",
             descriptionRes = R.string.param_desc_frames_queued,
         ),
+        // gport: run-bionic.sh consumes both (FEX_TSOENABLED…, SPARTAN_AHB_EARLY_EXPORT).
+        LaunchParam(
+            key = "fex_tso", labelRes = R.string.param_fex_tso, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_fex_tso,
+        ),
+        LaunchParam(
+            key = "ahb_early_export", labelRes = R.string.param_ahb_early_export, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_ahb_early_export,
+        ),
         // show_fps（引擎自带 FPS 叠加层）已退役：帧率显示统一由 launcher 侧性能 HUD
         // （PerfHudOverlay）提供，历史残留的 show_fps=1 由 Gow3Data.prepare 归零，
         // 这里不再提供参数行（change design D7）。

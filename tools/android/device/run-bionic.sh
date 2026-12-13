@@ -98,6 +98,12 @@ if [ "$(setting fex_tso)" = 1 ]; then
     echo "FEX: x86 memory ordering on every access (fex_tso=1)"
 fi
 
+# ---- Profile-guided optimization: an instrumented build (SPARTAN_PGO=generate) writes its counters
+# here every 30 s (gpu/shim/spartanportgpu.cpp), merged per library (%m); the app's log export
+# carries them out. Other builds ignore the variable.
+mkdir -p "$SPARTAN_LOG_DIR/pgo"
+export LLVM_PROFILE_FILE="$SPARTAN_LOG_DIR/pgo/spartanport-%m.profraw"
+
 # ---- Python (the launch logic, run.py) ----
 export PYTHONHOME="$python" PYTHONUTF8=1
 export PYTHONPYCACHEPREFIX="$files/tmp/pycache"

@@ -55,12 +55,18 @@ ndk_cmake=(-DCMAKE_TOOLCHAIN_FILE="$toolchain" -DANDROID_ABI=arm64-v8a -DANDROID
 cpu_flags=${SPARTAN_CPU_TUNE:+-mcpu=$SPARTAN_CPU_TUNE}
 cpu_flags=${cpu_flags:--march=armv8.2-a}
 
-# FEX: no glibc jemalloc hook (glibc only; it serves thunks, which this build does not use).
+# FEX: no glibc jemalloc hook (glibc only; it serves thunks, which this build does not use). Its
+# own code follows SPARTAN_CPU_TUNE too (FEX's TUNE_CPU); the JIT picks the phone's features at
+# run time either way.
+fex_tune=${SPARTAN_CPU_TUNE:-generic}
+if [[ -f $out/fex/CMakeCache.txt ]] && ! grep -q "^TUNE_CPU:STRING=$fex_tune$" "$out/fex/CMakeCache.txt"; then
+    rm -f "$out/fex/CMakeCache.txt" "$out/fex/build.ninja"
+fi
 if [[ ! -f $out/fex/build.ninja ]]; then
     cmake -S third_party/FEX -B "$out/fex" -G Ninja "${ndk_cmake[@]}" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_PROJECT_FEX_INCLUDE="$PWD/cpu/fex_project.cmake" \
         -DBUILD_TESTING=OFF -DBUILD_THUNKS=OFF -DBUILD_FEXCONFIG=OFF -DBUILD_STEAM_SUPPORT=OFF \
-        -DBUILD_FEX_LINUX_TESTS=OFF -DENABLE_ZYDIS=OFF -DTUNE_ARCH=armv8.2-a -DTUNE_CPU=generic \
+        -DBUILD_FEX_LINUX_TESTS=OFF -DENABLE_ZYDIS=OFF -DTUNE_ARCH=armv8.2-a -DTUNE_CPU="$fex_tune" \
         -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF >/dev/null
 fi
 ninja -C "$out/fex" -j "$J" gportcpu > "$out/fex-build.log" 2>&1 || { grep -E "error|FAILED" "$out/fex-build.log" | head -40 >&2; exit 1; }

@@ -40,6 +40,8 @@
     <string name="param_engine_fps">引擎帧率</string>
     <string name="param_vsync">垂直同步</string>
     <string name="param_frames_queued">排队帧数</string>
+    <string name="param_fex_tso">严格 x86 内存顺序</string>
+    <string name="param_ahb_early_export">提前交帧（实验）</string>
     <string name="param_sharpen">锐化</string>
     <string name="param_sharpness">锐化强度</string>
     <string name="param_display_stretch">画面铺满</string>
@@ -135,6 +137,8 @@
     <string name="storage_update_desc">可选：启动时叠加到主游戏上的升级补丁目录。</string>
     <string name="param_desc_vsync">将游戏帧与屏幕刷新率同步，避免画面撕裂。除非出现撕裂或卡顿，否则保持开启。</string>
     <string name="param_desc_frames_queued">游戏在屏幕上显示之前预先准备多少帧。数值越低越能降低输入延迟；数值越高在较弱的硬件上可能更流畅。</string>
+    <string name="param_desc_fex_tso">让 CPU 模拟器像 x86 那样对每次内存访问排序。更慢；只在游戏崩溃或花屏且开启后消失时使用。</string>
+    <string name="param_desc_ahb_early_export">GPU 还在完成当前帧时就把它交给屏幕，而不是每帧等待。更快；若游戏因 GPU 错误（设备丢失）退出请关闭。</string>
     <string name="param_desc_anisotropy">让斜视角下的地板与墙面纹理更清晰。数值越高可能多占用一点 GPU 带宽。下次启动生效。</string>
     <string name="param_desc_vibration">按比例调节手柄振动强度，0% 表示关闭振动。游戏运行时立即生效。</string>
     <string name="param_desc_sharpen">锐化升采样后的画面（全部强度档位对所有超分算法生效）。超分为 OFF 时无效果。</string>
