@@ -2446,6 +2446,44 @@ void StartNotifications() {
     ApplyLanguage(SpartanUi::language);
 }
 
+namespace {
+// gport: the entry points ImGui's Vulkan backend requires but Android has none of (no VkSurfaceKHR,
+// no VkSwapchainKHR: the AHB swapchain draws the overlay into its own images with dynamic
+// rendering). ImGui's loader stops at the first NULL and leaves every later entry point NULL; with
+// NDEBUG its assert is gone, so the backend then calls address 0 (vkCreateSwapchainKHR comes early
+// in its alphabetical list). These get a stub that says so loudly if it is ever called instead.
+// Its address is what the loader hands back, so its signature is PFN_vkVoidFunction's.
+void UnavailableWsiEntryPoint() {
+    std::fprintf(stderr, "Overlay: a WSI entry point was called, but this platform has none\n");
+    std::abort();
+}
+
+bool IsWsiEntryPoint(const char* name) {
+    static const char* const wsi_names[] = {
+        "vkCreateSwapchainKHR",
+        "vkDestroySwapchainKHR",
+        "vkDestroySurfaceKHR",
+        "vkGetSwapchainImagesKHR",
+        "vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
+        "vkGetPhysicalDeviceSurfaceFormatsKHR",
+        "vkGetPhysicalDeviceSurfacePresentModesKHR",
+    };
+    for (const char* candidate : wsi_names) {
+        if (std::strcmp(name, candidate) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+PFN_vkVoidFunction LoaderWithWsiStubs(const char* name, void* user) {
+    const auto* vk_instance = static_cast<const vk::Instance*>(user);
+    const auto resolved = reinterpret_cast<PFN_vkVoidFunction>(
+        VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr(*vk_instance, name));
+    return (!resolved && IsWsiEntryPoint(name)) ? &UnavailableWsiEntryPoint : resolved;
+}
+} // namespace
+
 void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) {
     std::scoped_lock lock{imgui_mutex};
     if (initialized) {
@@ -2457,13 +2495,14 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     ConfigureContext();
 
     const vk::Instance vk_instance = instance.GetInstance();
-    ImGui_ImplVulkan_LoadFunctions(
-        instance.ApiVersion(),
-        [](const char* name, void* user) {
-            return VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr(
-                *static_cast<const vk::Instance*>(user), name);
-        },
-        const_cast<vk::Instance*>(&vk_instance));
+    if (!ImGui_ImplVulkan_LoadFunctions(instance.ApiVersion(), LoaderWithWsiStubs,
+                                       const_cast<vk::Instance*>(&vk_instance))) {
+        // Some other entry point is missing: running on with a half-filled table would call
+        // address 0, so the overlay stays off (no menu) and the game goes on without it.
+        std::printf("Overlay: the ImGui Vulkan backend could not load every entry point: overlay off\n");
+        ImGui::DestroyContext();
+        return;
+    }
 
     const VkFormat color_format = static_cast<VkFormat>(format);
     ImGui_ImplVulkan_InitInfo info{};

@@ -272,6 +272,34 @@ static void fault(int sig, siginfo_t *info, void *context) {
     else
         snprintf(line, sizeof(line), "Fault (signal %d) at RIP %p, address %p\n", sig, (void *)rip, info->si_addr);
     { ssize_t written_=write(2, line, strlen(line)); (void)written_; }
+#if defined(__aarch64__) && defined(__linux__)
+    /* gport: on ARM64 the caller of a bad jump (a call through a null pointer lands at PC 0, where
+     * the unwinder cannot start) is the link register; then the frame-pointer chain (the libraries
+     * keep frame pointers). Names the host code that made the call. */
+    if (in_guest != GUEST_CPU_IN_GUEST) {
+        const ucontext_t *uc = context;
+        uintptr_t chain[18];
+        int n = 0;
+        chain[n++] = (uintptr_t)uc->uc_mcontext.regs[30];
+        uintptr_t fp = (uintptr_t)uc->uc_mcontext.regs[29];
+        for (; n < 18 && fp && !(fp & 15); ++n) {
+            uintptr_t frame[2];
+            struct iovec local = {frame, sizeof(frame)}, remote = {(void *)fp, sizeof(frame)};
+            if (process_vm_readv(getpid(), &local, 1, &remote, 1, 0) != (ssize_t)sizeof(frame) || !frame[1]) break;
+            chain[n] = frame[1];
+            if (frame[0] <= fp) { ++n; break; }
+            fp = frame[0];
+        }
+        for (int i = 0; i < n; ++i) {
+            if (dladdr((void *)chain[i], &where) && where.dli_fname)
+                snprintf(line, sizeof(line), "  %s %s+0x%lx (%s)\n", i ? "fp" : "lr", where.dli_fname,
+                         (unsigned long)(chain[i] - (uintptr_t)where.dli_fbase), where.dli_sname ? where.dli_sname : "?");
+            else
+                snprintf(line, sizeof(line), "  %s %p\n", i ? "fp" : "lr", (void *)chain[i]);
+            ssize_t w = write(2, line, strlen(line)); (void)w;
+        }
+    }
+#endif
     if (gpu_enabled) spartanportgpu_dump_guest_writes(context);
     /* Host call chain (frames with unwind info; guest frames end it). */
     void *frames[32];

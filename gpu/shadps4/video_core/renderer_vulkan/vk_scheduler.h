@@ -79,11 +79,21 @@ struct SubmitInfo {
     u32 num_signal_semas;
 
     void AddWait(vk::Semaphore semaphore, u64 tick = 1) {
+        // gport: a null handle is not a valid VkSemaphore: in pWaitSemaphores the driver
+        // dereferences it (Adreno faulted inside vkQueueSubmit). The AHB swapchain hands out a
+        // null acquire semaphore when a buffer needs no wait (its first use), so it is dropped;
+        // num_wait_semas does not grow, so the handles and their timeline values stay paired.
+        if (semaphore == vk::Semaphore{}) {
+            return;
+        }
         wait_semas[num_wait_semas] = semaphore;
         wait_ticks[num_wait_semas++] = tick;
     }
 
     void AddSignal(vk::Semaphore semaphore, u64 tick = 1) {
+        if (semaphore == vk::Semaphore{}) {
+            return;
+        }
         signal_semas[num_signal_semas] = semaphore;
         signal_ticks[num_signal_semas++] = tick;
     }
