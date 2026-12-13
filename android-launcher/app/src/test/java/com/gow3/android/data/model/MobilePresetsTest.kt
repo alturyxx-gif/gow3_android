@@ -50,11 +50,10 @@ class MobilePresetsTest {
             // display_stretch 是显示端个人偏好：预设不重置它（用户开的宽屏保持开启）。
             assertEquals("1", ini["display_stretch"])
             // 预设只强制分辨率补丁与六项特效补丁，不再连带开启视频跳过补丁。
-            // gport: 3.0 keeps two effect patches; the other effects are in-game settings set to 0.
             // engine_fps=120 (the player's own) selects 3.0's 120 FPS patch.
-            assertEquals(setOf("Resolution Patch - ${preset.resolution}", "Disable SSAO", "Disable Soft Particles",
+            assertEquals(setOf("Resolution Patch - ${preset.resolution}", "Disable SSAO", "Disable Motion Blur",
+                "Disable Depth of Field", "Disable Bloom", "Disable Soft Particles", "Disable Dynamic Shadows",
                 "Bug Fix - Startup Black Screen", "Frame Rate Patch - 120 FPS"), c.selected(ini))
-            for (key in listOf("motion_blur", "bloom", "shadows", "depth_of_field")) assertEquals("0", ini[key])
             // 预设管理的唯一启动参数是 render_resolution；其余参数不由预设写入。
             assertEquals(preset.resolution, ini["render_resolution"])
             for (param in LaunchParams.forCatalog(c).filter { it.key != "vibration" && it.key != "display_stretch" }) {
@@ -101,7 +100,9 @@ class MobilePresetsTest {
         val c = catalog()
         val preset = MobilePresets.available(c).first { it.resolution == "720p" }
         val ini = MobilePresets.updates(preset, c, mapOf(c.selectionKey to ""))
-        assertEquals(setOf("Resolution Patch - 720p", "Disable SSAO", "Disable Soft Particles"), c.selected(ini))
+        assertEquals(setOf("Resolution Patch - 720p", "Disable SSAO", "Disable Motion Blur",
+            "Disable Depth of Field", "Disable Bloom", "Disable Soft Particles", "Disable Dynamic Shadows"),
+            c.selected(ini))
         // fps 与图形参数独立于预设：改它们不破坏预设匹配（不再显示自定义）。
         assertEquals(preset, MobilePresets.matching(c, ini + ("fps_limit" to "30")))
         assertEquals(preset, MobilePresets.matching(c, ini + ("engine_fps" to "120")))
@@ -129,8 +130,6 @@ class MobilePresetsTest {
         assertNull(MobilePresets.matching(c, ini + ("render_resolution" to "1440p")))
         val ssao = c.patches.first { it.name == "Disable SSAO" }
         assertNull(MobilePresets.matching(c, ini + c.toggle(ini, ssao, false)))
-        // gport: turning an in-game effect back on also leaves the preset.
-        assertNull(MobilePresets.matching(c, ini + ("bloom" to "1")))
     }
 
     @Test fun `unsupported profile cannot partially apply`() {
