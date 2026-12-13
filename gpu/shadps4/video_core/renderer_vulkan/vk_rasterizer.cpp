@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <unordered_set>
 #include <xxhash.h>
 #include "video_core/renderer_vulkan/ui_composition.h"
 #include "spartanport_depth_of_field.h"
@@ -1474,6 +1475,60 @@ void Rasterizer::DispatchDirect() {
     DispatchRecord(pipeline, DrawPredication{});
 }
 
+namespace {
+// spartanport: with SPARTAN_GPU_PROFILE, each compute shader once (up to 64): its GCN code, group
+// sizes, user data and the buffers and images it uses, in the game log. The profile names the
+// costly dispatches by hash; this says what they are (the log export carries text only).
+void DumpComputeShaderOnce(const Shader::Info& cs, const AmdGpu::ComputeProgram& program) {
+    static const bool enabled = std::getenv("SPARTAN_GPU_PROFILE") != nullptr;
+    if (!enabled) {
+        return;
+    }
+    static std::mutex mutex;
+    static std::unordered_set<u64> seen;
+    {
+        std::scoped_lock lock{mutex};
+        if (seen.size() >= 64 || !seen.insert(cs.pgm_hash).second) {
+            return;
+        }
+    }
+    const auto params = AmdGpu::GetParams(program);
+    std::string out = fmt::format(
+        "Shader dump: cs {:016x}: {}x{}x{} groups of {}x{}x{} threads, {} dwords\n", cs.pgm_hash,
+        program.dim_x, program.dim_y, program.dim_z, program.num_thread_x.full,
+        program.num_thread_y.full, program.num_thread_z.full, params.code.size());
+    out += "  user data:";
+    for (const u32 value : params.user_data) {
+        out += fmt::format(" {:08x}", value);
+    }
+    out += "\n";
+    for (const auto& resource : cs.buffers) {
+        if (resource.IsSpecial()) {
+            continue;
+        }
+        const auto buffer = resource.GetSharp(cs);
+        out += fmt::format("  buffer {:#x} size {} stride {} dfmt {} {}\n", u64(buffer.base_address),
+                           buffer.GetSize(), buffer.GetStride(), u32(buffer.GetDataFmt()),
+                           resource.is_written ? "written" : "read");
+    }
+    for (const auto& resource : cs.images) {
+        const auto image = resource.GetSharp(cs);
+        out += fmt::format("  image {:#x} {}x{} dfmt {} nfmt {} {}{}\n", u64(image.base_address) << 8,
+                           u32(image.width) + 1, u32(image.height) + 1, u32(image.GetDataFmt()),
+                           u32(image.GetNumberFmt()), resource.is_written ? "written" : "read",
+                           resource.is_depth ? " depth" : "");
+    }
+    for (size_t i = 0; i < params.code.size(); i += 8) {
+        out += fmt::format("  code {:04x}:", i * 4);
+        for (size_t j = i; j < std::min(i + 8, params.code.size()); ++j) {
+            out += fmt::format(" {:08x}", params.code[j]);
+        }
+        out += "\n";
+    }
+    std::fputs(out.c_str(), stdout);
+}
+} // namespace
+
 void Rasterizer::DispatchRecord(const ComputePipeline* pipeline, const DrawPredication& pred) {
     FrameCapture::Poll();
     gbuffer_draw = false;
@@ -1497,6 +1552,7 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline, const DrawPredi
     if (upscaler->Enabled()) {
         upscaler->OnDispatch(cs.pgm_hash);
     }
+    DumpComputeShaderOnce(cs, cs_program);
     if (ExecuteShaderHLE(cs, Regs(), cs_program, *this)) {
         return;
     }
