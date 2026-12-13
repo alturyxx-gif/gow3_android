@@ -212,6 +212,7 @@ static void *fast_cores_thread(void *arg) {
     /* Every core the process may use: threads that inherit the fast-only mask (a thread a pinned
      * one creates, such as the game's worker threads) get it back. */
     cpu_set_t all;
+    CPU_ZERO(&all);
     if (sched_getaffinity(0, sizeof(all), &all) != 0) {
         CPU_ZERO(&all);
         for (int c = 0; c < MAX_CPUS; ++c) CPU_SET(c, &all);
@@ -233,8 +234,13 @@ static void *fast_cores_thread(void *arg) {
             for (size_t i = 0; i < sizeof(fast_threads) / sizeof(*fast_threads); ++i)
                 wanted |= !strcmp(name, fast_threads[i]);
             if (!wanted) {
+                /* Bionic's sched_getaffinity fills only the kernel's mask size and leaves the rest
+                 * of cpu_set_t as it was: zero it, and compare the real cores only. */
                 cpu_set_t current;
-                if (sched_getaffinity(tid, sizeof(current), &current) == 0 && CPU_EQUAL(&current, &fast) &&
+                CPU_ZERO(&current);
+                int same = sched_getaffinity(tid, sizeof(current), &current) == 0;
+                for (int c = 0; same && c < MAX_CPUS; ++c) same = !CPU_ISSET(c, &current) == !CPU_ISSET(c, &fast);
+                if (same &&
                     sched_setaffinity(tid, sizeof(all), &all) == 0)
                     printf("Fast cores: %s (tid %d) inherited the fast cores: back on all of them\n", name, tid);
                 continue;
