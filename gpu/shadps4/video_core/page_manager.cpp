@@ -259,6 +259,8 @@ public:
             LOG_ERROR(Common_Memory,
                       "userfaultfd syscall failed: {}, falling back to signal implementation",
                       Common::GetLastErrorMsg());
+            std::printf("GPU: userfaultfd unavailable (%s): memory tracking with signals\n",
+                        Common::GetLastErrorMsg().c_str());
             throw std::runtime_error("userfaultfd");
         }
 
@@ -272,6 +274,8 @@ public:
             LOG_ERROR(Common_Memory,
                       "uffdio_api call failed: {}, falling back to signal implementation",
                       Common::GetLastErrorMsg());
+            std::printf("GPU: userfaultfd features unavailable (%s): memory tracking with signals\n",
+                        Common::GetLastErrorMsg().c_str());
             close(uffd);
             throw std::runtime_error("uffdio_api");
         }
