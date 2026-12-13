@@ -54,6 +54,9 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
+            // gport: GOW3_DEBUGGABLE=1 (build_release_apk.sh): a local test build that adb can read
+            // (run-as for the game log, simpleperf). Same key: installs over the normal build.
+            isDebuggable = project.findProperty("gow3Debuggable") == "true"
             optimization {
                 enable = false
             }
