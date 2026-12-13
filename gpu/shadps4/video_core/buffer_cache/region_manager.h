@@ -14,9 +14,9 @@
 
 #ifdef __unix__
 #include "common/adaptive_mutex.h"
-#else
-#include "common/spin_lock.h"
 #endif
+#include "common/hybrid_mutex.h"
+#include "common/spin_lock.h"
 #include "common/debug.h"
 #include "common/types.h"
 #include "video_core/buffer_cache/region_definitions.h"
@@ -26,6 +26,10 @@ namespace VideoCore {
 
 #ifdef PTHREAD_ADAPTIVE_MUTEX_INITIALIZER_NP
 using LockType = Common::AdaptiveMutex;
+#elif defined(__ANDROID__)
+// gport: Bionic has no adaptive mutex; a lock that sleeps after a short spin instead of
+// Common::SpinLock (see common/hybrid_mutex.h).
+using LockType = Common::HybridMutex;
 #else
 using LockType = Common::SpinLock;
 #endif

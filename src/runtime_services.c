@@ -15,8 +15,10 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <io.h> /* unlink */
 #else
 #include <arpa/inet.h>
+#include <unistd.h>
 #endif
 
 #define USER_ID 1
@@ -545,6 +547,46 @@ static void utf8_to_utf16(const char *in, uint16_t *out, uint32_t max) {
     }
     out[n<max ? n : max]=0;
 }
+/* gport: SPARTAN_IME_FILE (the Android app): the dialog is shown by the app with the touch
+ * keyboard. The request file holds, one per line, the maximum length (UTF-16 units), the title and
+ * the current text; the app answers in <SPARTAN_IME_FILE>.result with "ok" or "cancel" and the
+ * text on the next line. Both files are written under a temporary name and renamed, so neither
+ * side reads half a file. */
+static const char *ime_bridge(void) {
+    const char *path=getenv("SPARTAN_IME_FILE");
+    return path && *path ? path : NULL;
+}
+static void ime_one_line(char *text) { for (char *p=text; *p; ++p) if (*p=='\n' || *p=='\r') *p=' '; }
+static int ime_bridge_request(const char *path, const char *initial, const char *title, uint32_t max_length) {
+    char result[600], temporary[600];
+    snprintf(result,sizeof(result),"%s.result",path);
+    snprintf(temporary,sizeof(temporary),"%s.tmp",path);
+    unlink(result); /* the answer an abandoned dialog left behind */
+    char first[512], prompt[256];
+    snprintf(first,sizeof(first),"%s",initial); snprintf(prompt,sizeof(prompt),"%s",title);
+    ime_one_line(first); ime_one_line(prompt);
+    FILE *f=fopen(temporary,"w");
+    if (!f) return 0;
+    fprintf(f,"%u\n%s\n%s\n",max_length,prompt,first);
+    if (fclose(f) || rename(temporary,path)) { unlink(temporary); return 0; }
+    return 1;
+}
+/* 0: no answer yet; 1: accepted (text written); 2: cancelled. */
+static int ime_bridge_poll(const char *path, char *text, size_t size) {
+    char result[600];
+    snprintf(result,sizeof(result),"%s.result",path);
+    FILE *f=fopen(result,"r");
+    if (!f) return 0;
+    char status[16]="";
+    text[0]=0;
+    if (!fgets(status,sizeof(status),f)) status[0]=0;
+    if (!fgets(text,(int)size,f)) text[0]=0;
+    fclose(f);
+    unlink(result);
+    text[strcspn(text,"\r\n")]=0;
+    return strncmp(status,"ok",2) ? 2 : 1;
+}
+static int ime_bridged;
 static void ime_complete(int end_status, const char *text) {
     if (!end_status && ime.buffer && ime.max_length) utf8_to_utf16(text,ime.buffer,ime.max_length);
     ime.end_status=end_status; ime.finished=1; ime.running=0;
@@ -564,6 +606,12 @@ static ABI int32_t ime_init(const ImeParam *param, const void *extended) {
     /* An empty field starts with the user name: a controller alone can accept it (the port
      * has no on-screen keyboard). */
     const char *start=initial[0] ? initial : USER_NAME;
+    ime_bridged=0;
+    if (ime_bridge() && ime_bridge_request(ime_bridge(),start,prompt[0] ? prompt : "Text",param->max_length)) {
+        ime_bridged=1;
+        printf("Runtime: ImeDialog opened: the app shows the touch keyboard\n");
+        return 0;
+    }
     if (!spartanportgpu_text_input_begin(start,prompt[0] ? prompt : "Text")) ime_complete(0,start);
     else printf("Runtime: ImeDialog opened: shown on screen; keyboard Enter or Cross accepts, Esc or Circle cancels\n");
     return 0;
@@ -571,7 +619,8 @@ static ABI int32_t ime_init(const ImeParam *param, const void *extended) {
 static ABI int32_t ime_status(void) {
     if (ime.running) {
         char text[512];
-        int state=spartanportgpu_text_input_poll(text,sizeof(text));
+        int state=ime_bridged ? ime_bridge_poll(ime_bridge(),text,sizeof(text))
+                              : spartanportgpu_text_input_poll(text,sizeof(text));
         if (state) ime_complete(state==1 ? 0 : 1,text);
     }
     return ime.running ? 1 : ime.finished ? 2 : 0; /* Running / Finished / None */

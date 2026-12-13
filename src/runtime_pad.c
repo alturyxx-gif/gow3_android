@@ -74,6 +74,12 @@ _Static_assert(sizeof(ControllerInfo)==28,"OrbisPadControllerInformation layout"
 
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static int initialized, opened, sdl_ready;
+/* gport: SPARTAN_ANDROID_INPUT=1 (the Android app): input only comes from SPARTAN_PAD_FILE. */
+static int android_input(void) {
+    static int value=-1;
+    if (value<0) { const char *v=getenv("SPARTAN_ANDROID_INPUT"); value=v && v[0]=='1'; }
+    return value;
+}
 static SDL_Gamepad *gamepad;
 static size_t reads;
 static uint8_t connected_count;
@@ -119,6 +125,9 @@ static void play_click(PadData *d) {
 
 /* Opens the first gamepad SDL knows about; called under lock. */
 static SDL_Gamepad *current_gamepad(void) {
+    /* gport: the Android app hands every controller (touch and physical) to this file through
+     * SPARTAN_PAD_FILE; there is no SDL gamepad to open in the game process. */
+    if (!sdl_ready && android_input()) sdl_ready=-1;
     if (!sdl_ready) sdl_ready = SDL_WasInit(SDL_INIT_GAMEPAD) ? 1 : SDL_InitSubSystem(SDL_INIT_GAMEPAD) ? 1 : -1;
     if (sdl_ready<0) return NULL;
     if (gamepad && !SDL_GamepadConnected(gamepad)) { SDL_CloseGamepad(gamepad); gamepad=NULL; }
@@ -622,7 +631,7 @@ static void sample_host(PadData *d) {
  * options touchpad touchpad_left touchpad_right up down left right weapon_next weapon_prev) are held while listed;
  * touchpad is the left side; lx= ly= rx= ry= (0..255) override the sticks. An empty file
  * releases everything. */
-static struct { uint32_t buttons; int stick[4]; } injected={0,{-1,-1,-1,-1}};
+static struct { uint32_t buttons; int stick[4]; int trigger[2]; } injected={0,{-1,-1,-1,-1},{-1,-1}};
 static int replay_armed;      /* 1 while a SPARTAN_PAD_REPLAY recording plays, 2 once it ended */
 static uint64_t replay_start; /* 0: (re)start at the next sample */
 static void read_inject(void) {
@@ -630,7 +639,9 @@ static void read_inject(void) {
     if (!checked) { path=getenv("SPARTAN_PAD_FILE"); checked=1; }
     if (!path || !*path) return;
     uint64_t now=now_us();
-    if (now-last_check<20000) return;
+    /* gport: on Android this file is the only input path (touch and physical pads): look every
+     * 4 ms (a stat) instead of every 20 ms, a frame of input latency at 60 FPS. */
+    if (now-last_check<(android_input() ? 4000u : 20000u)) return;
     last_check=now;
     struct stat st;
     if (stat(path,&st)!=0) return;
@@ -645,17 +656,27 @@ static void read_inject(void) {
     FILE *f=fopen(path,"r");
     if (!f) return;
     static const char *sticks[]={"lx=","ly=","rx=","ry="};
+    /* gport: the Android PadBridge writes analog triggers as l2=/r2= (0..255). */
+    static const char *triggers[]={"l2=","r2="};
     injected.buttons=0;
     for (int i=0;i<4;++i) injected.stick[i]=-1;
+    for (int i=0;i<2;++i) injected.trigger[i]=-1;
     char token[64];
     while (fscanf(f,"%63s",token)==1) {
         if (!strcmp(token,"replay") && replay_armed!=1) { replay_armed=1; replay_start=0; } /* SPARTAN_PAD_REPLAY */
         for (size_t i=0;i<sizeof(ps_names)/sizeof(*ps_names);++i) if (!strcmp(token,ps_names[i].name)) injected.buttons|=ps_names[i].ps;
         for (int i=0;i<4;++i) if (!strncmp(token,sticks[i],3)) { int v=atoi(token+3); injected.stick[i]=v<0 ? 0 : v>255 ? 255 : v; }
+        for (int i=0;i<2;++i) if (!strncmp(token,triggers[i],3)) { int v=atoi(token+3); injected.trigger[i]=v<0 ? 0 : v>255 ? 255 : v; }
     }
     fclose(f);
-    printf("Runtime: pad file: buttons 0x%x sticks %d %d %d %d\n",injected.buttons,
-           injected.stick[0],injected.stick[1],injected.stick[2],injected.stick[3]);
+    /* gport: the Android app rewrites the file on every touch move: SPARTAN_PAD_QUIET=1 keeps
+     * the log readable. */
+    static int quiet=-1;
+    if (quiet<0) { const char *q=getenv("SPARTAN_PAD_QUIET"); quiet=q && q[0]=='1'; }
+    if (!quiet)
+        printf("Runtime: pad file: buttons 0x%x sticks %d %d %d %d l2=%d r2=%d\n",injected.buttons,
+               injected.stick[0],injected.stick[1],injected.stick[2],injected.stick[3],
+               injected.trigger[0],injected.trigger[1]);
 }
 /* SPARTAN_PAD_RECORD=<file>: F9 starts and stops recording the pad state (gamepad or keyboard) with
  * the time since F9; SPARTAN_PAD_REPLAY=<file> plays such a recording back, started by the token
@@ -1058,6 +1079,11 @@ static void sample(PadData *d) {
     if (injected.buttons & BTN_R2) d->r2=255;
     uint8_t *axes[4]={&d->left_x,&d->left_y,&d->right_x,&d->right_y};
     for (int i=0;i<4;++i) if (injected.stick[i]>=0) *axes[i]=(uint8_t)injected.stick[i];
+    if (injected.trigger[0]>0 && d->l2<injected.trigger[0]) d->l2=(uint8_t)injected.trigger[0];
+    if (injected.trigger[1]>0 && d->r2<injected.trigger[1]) d->r2=(uint8_t)injected.trigger[1];
+    /* As a physical pad's triggers: past the threshold the digital L2/R2 bit is set too. */
+    if (d->l2>30) d->buttons|=BTN_L2;
+    if (d->r2>30) d->buttons|=BTN_R2;
     overlay_chords(d);
     note_game_menu(d); /* before the actions turn into the buttons they press */
     apply_combos(d);
@@ -1120,6 +1146,34 @@ static ABI int32_t pad_info(int32_t handle, ControllerInfo *info) {
     pthread_mutex_unlock(&lock);
     return 0;
 }
+/* gport: rumble back to the Android app, which holds the real devices (there is no SDL pad in the
+ * game process). The scaled strengths (0..255) go to SPARTAN_PAD_RUMBLE_FILE as one line
+ * "rumble <strong> <weak> <ms> <seq>", replaced atomically (tmp + rename); the app polls every
+ * 40 ms and vibrates when the line changes. The same strengths are rewritten every 100 ms with a
+ * new seq (the heartbeat that keeps a long effect going); once the effect stops, seq stops and
+ * the vibration fades. Nothing is written without the variable (desktop). */
+static void rumble_report(uint8_t strong, uint8_t weak, unsigned percent) {
+    static const char *path; static int checked;
+    static int last_s=-1, last_w=-1;
+    static uint64_t last_us;
+    static unsigned seq;
+    if (!checked) { path=getenv("SPARTAN_PAD_RUMBLE_FILE"); checked=1; }
+    if (!path || !path[0] || !percent) return;
+    if (percent>100) percent=100;
+    const int s=(int)strong*(int)percent/100, w=(int)weak*(int)percent/100;
+    if (!s && !w) return;
+    const uint64_t t=now_us();
+    if (s==last_s && w==last_w && t-last_us<100000) return;
+    last_s=s; last_w=w; last_us=t;
+    char tmp[512];
+    if (snprintf(tmp,sizeof tmp,"%s.tmp",path)>=(int)sizeof tmp) return;
+    FILE *f=fopen(tmp,"w");
+    if (!f) return;
+    fprintf(f,"rumble %d %d 300 %u\n",s,w,++seq);
+    fclose(f);
+    rename(tmp,path);
+}
+
 static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
     if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     if (!param) return ERR_INVALID_ARG;
@@ -1128,6 +1182,7 @@ static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
     /* The menu's vibration strength scales the game's motors (0: off). */
     const unsigned percent=(unsigned)spartanportgpu_vibration_percent();
     if (g) SDL_RumbleGamepad(g,(uint16_t)(param[0]*257u*percent/100u),(uint16_t)(param[1]*257u*percent/100u),1000);
+    rumble_report(param[0],param[1],percent);
     pthread_mutex_unlock(&lock);
     return 0;
 }

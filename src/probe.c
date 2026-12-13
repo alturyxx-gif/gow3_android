@@ -36,9 +36,32 @@
 #include <ucontext.h>
 #include <fcntl.h>
 #include <dlfcn.h>
+#ifdef __ANDROID__
+#include <unwind.h> /* Bionic has no backtrace() */
+#else
 #include <execinfo.h>
+#endif
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#endif
+
+/* gport: Bionic has no glibc backtrace() (execinfo): the same through _Unwind_Backtrace, for the
+ * host call chain fault() prints. */
+#if defined(__ANDROID__) && !defined(_WIN32)
+typedef struct { void **frames; int count, max; } UnwindState;
+static _Unwind_Reason_Code unwind_step(struct _Unwind_Context *context, void *argument) {
+    UnwindState *state = argument;
+    uintptr_t pc = _Unwind_GetIP(context);
+    if (!pc) return _URC_END_OF_STACK;
+    if (state->count >= state->max) return _URC_END_OF_STACK;
+    state->frames[state->count++] = (void *)pc;
+    return _URC_NO_REASON;
+}
+static int backtrace(void **frames, int max) {
+    UnwindState state = {frames, 0, max};
+    _Unwind_Backtrace(unwind_step, &state);
+    return state.count;
+}
 #endif
 
 typedef struct { uint64_t address, size, flags; } Segment;
@@ -1271,6 +1294,17 @@ void runtime_restart(void) {
     CloseHandle(process.hThread); CloseHandle(process.hProcess);
     /* The new launch waits for this process's GPU device to go away (run.py --after). */
     TerminateProcess(GetCurrentProcess(),0);
+#elif defined(__ANDROID__)
+    /* gport: Android has no bash: run-bionic.sh (SPARTAN_ANDROID_RUN, set by itself) starts
+     * run.py again with Android's own shell; this process becomes the new launch, so the app keeps
+     * the same child. */
+    const char *script=getenv("SPARTAN_ANDROID_RUN");
+    puts("Runtime: restarting through run-bionic.sh");
+    if (!script || !*script) { fputs("runtime_restart: SPARTAN_ANDROID_RUN is not set\n",stderr); _exit(1); }
+    syscall(SYS_close_range, 3u, ~0u, 0u);
+    execl("/system/bin/sh", "sh", script, "game", (char *)NULL);
+    perror("runtime_restart: exec");
+    _exit(1);
 #else
     puts("Runtime: restarting through run.sh");
     syscall(SYS_close_range, 3u, ~0u, 0u);
@@ -1291,8 +1325,16 @@ int main(int argc, char **argv) {
         fprintf(stderr, "pad shim: %s\n", dlerror());
     /* Keep host heap objects handed to the guest (thread handles, TLS) in the
        non-PIE brk heap, i.e. below 1 TiB: the guest packs pointers into 40 bits. */
+#ifdef __ANDROID__
+    /* gport: Bionic (Scudo) has neither M_ARENA_MAX/M_MMAP_THRESHOLD nor a brk heap, and the
+     * executable is PIE. Android's arm64 kernels give processes a 39-bit address space, so host
+     * pointers stay below 1 TiB anyway; heap pointer tagging (top byte) would still break the
+     * guest's 40-bit packing, so it is turned off. */
+    mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL,M_HEAP_TAGGING_LEVEL_NONE);
+#else
     mallopt(M_ARENA_MAX,1);
     mallopt(M_MMAP_THRESHOLD,32*1024*1024);
+#endif
     /* The guest CPU allocates the memory the guest may hold pointers to through this (below
        1 TiB). No-op on x86-64 hosts (src/gport_runtime_cpu.c). */
     gport_guest_cpu_init(runtime_low_map);

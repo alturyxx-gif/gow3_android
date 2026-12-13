@@ -2885,6 +2885,90 @@ void DrawWindows() {
     }
 }
 
+#ifdef __ANDROID__
+namespace {
+/// gport: Android has no SDL event stream in the game process: the app writes every controller
+/// (touch and physical) to SPARTAN_PAD_FILE (src/runtime_pad.c reads it for the game). Here the
+/// present thread reads the same file every frame and turns what changed into the SDL gamepad
+/// events HandleEvent already understands, so the menu shortcuts (R3+L2, R3+R2), the menu, the
+/// trophy list and the save list work exactly as with a desktop pad. Reading it here rather than
+/// from the game's pad thread keeps the menu alive while the game is paused (pause_game).
+void PollPadFile() {
+    static const char* path = [] {
+        const char* android = std::getenv("SPARTAN_ANDROID_INPUT");
+        return android && android[0] == '1' ? std::getenv("SPARTAN_PAD_FILE") : nullptr;
+    }();
+    if (!path || !*path) {
+        return;
+    }
+    static const struct {
+        const char* name;
+        int button; ///< SDL_GamepadButton, or -1 / -2 for the left / right trigger
+    } names[] = {
+        {"cross", SDL_GAMEPAD_BUTTON_SOUTH},         {"circle", SDL_GAMEPAD_BUTTON_EAST},
+        {"square", SDL_GAMEPAD_BUTTON_WEST},         {"triangle", SDL_GAMEPAD_BUTTON_NORTH},
+        {"l1", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},    {"r1", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+        {"l3", SDL_GAMEPAD_BUTTON_LEFT_STICK},       {"r3", SDL_GAMEPAD_BUTTON_RIGHT_STICK},
+        {"options", SDL_GAMEPAD_BUTTON_START},       {"touchpad", SDL_GAMEPAD_BUTTON_BACK},
+        {"up", SDL_GAMEPAD_BUTTON_DPAD_UP},          {"down", SDL_GAMEPAD_BUTTON_DPAD_DOWN},
+        {"left", SDL_GAMEPAD_BUTTON_DPAD_LEFT},      {"right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+        {"l2", -1},                                  {"r2", -2},
+    };
+    constexpr size_t count = std::size(names);
+    static u32 held = 0;
+    u32 now = 0;
+    if (FILE* f = std::fopen(path, "r")) {
+        char token[64];
+        while (std::fscanf(f, "%63s", token) == 1) {
+            for (size_t i = 0; i < count; ++i) {
+                if (!std::strcmp(token, names[i].name)) {
+                    now |= 1u << i;
+                }
+            }
+            // Analog triggers (l2=/r2=, 0..255): pressed past the game's own threshold.
+            if (!std::strncmp(token, "l2=", 3) && std::atoi(token + 3) > 30) {
+                now |= 1u << (count - 2);
+            }
+            if (!std::strncmp(token, "r2=", 3) && std::atoi(token + 3) > 30) {
+                now |= 1u << (count - 1);
+            }
+        }
+        std::fclose(f);
+    } else {
+        return;
+    }
+    const u32 changed = now ^ held;
+    held = now;
+    // Releases first, then presses: a chord (R3+L2) sees its first key held when the second goes down.
+    for (const bool pass_down : {false, true}) {
+        for (size_t i = 0; i < count; ++i) {
+            if (!(changed & (1u << i)) || bool(now & (1u << i)) != pass_down) {
+                continue;
+            }
+            SDL_Event event{};
+            if (names[i].button >= 0) {
+                event.type = pass_down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
+                event.gbutton.button = u8(names[i].button);
+                event.gbutton.down = pass_down;
+            } else {
+                event.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+                event.gaxis.axis = names[i].button == -1 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER
+                                                         : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+                event.gaxis.value = pass_down ? 32767 : 0;
+            }
+            HandleEvent(event);
+        }
+    }
+}
+} // namespace
+#endif
+
+void PollInput() {
+#ifdef __ANDROID__
+    PollPadFile();
+#endif
+}
+
 void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     // Present interval for the FPS readout (measured also while nothing is drawn).
     const auto now = std::chrono::steady_clock::now();

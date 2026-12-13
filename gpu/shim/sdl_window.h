@@ -23,6 +23,33 @@ struct WindowSystemInfo {
 /// clicking in the window takes it back (any thread).
 void ToggleMousePause();
 
+#ifdef __ANDROID__
+/// gport: Android has no window and no SDL in the game process: frames reach the app through the
+/// AHB swapchain (vk_swapchain_ahb.cpp). This class only carries the output size
+/// (SPARTAN_SCREEN_W x SPARTAN_SCREEN_H from the start script, 1920x1080 by default); input comes
+/// from the app through the runtime (src/runtime_pad.c), not from window events
+/// (window_android.cpp).
+class WindowSDL {
+public:
+    WindowSDL(s32 width, s32 height, const char* title);
+    s32 GetWidth() const { return width.load(std::memory_order_relaxed); }
+    s32 GetHeight() const { return height.load(std::memory_order_relaxed); }
+    bool IsMinimized() const { return false; }
+    SDL_Window* GetSDLWindow() const { return nullptr; }
+    WindowSystemInfo GetWindowInfo() const { return window_info; }
+    bool IsOpen() const { return true; }
+    /// No events to pump; true (the app ends the process).
+    bool PollEvents();
+    /// No keyboard dialog here: the app's IME bridge answers text requests (runtime), so this
+    /// answers "cancelled" (2).
+    void BeginTextInput(const std::string& initial, const std::string& prompt);
+    int PollTextInput(std::string& text);
+
+private:
+    std::atomic<s32> width, height;
+    WindowSystemInfo window_info{};
+};
+#else
 class WindowSDL {
 public:
     WindowSDL(s32 width, s32 height, const char* title);
@@ -56,5 +83,6 @@ private:
     SDL_Window* window{};
     WindowSystemInfo window_info{};
 };
+#endif // __ANDROID__
 
 } // namespace Frontend

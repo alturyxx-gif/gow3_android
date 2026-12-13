@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 #ifndef _WIN32
-#include <execinfo.h>
+#include "common/spartanport_backtrace.h"
 #include <pthread.h>
 #include <unistd.h>
 #endif

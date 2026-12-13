@@ -11,3 +11,12 @@ set_target_properties(gportcpu PROPERTIES
   C_VISIBILITY_PRESET hidden
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN TRUE)
+
+if(ANDROID)
+  # gport: libc++ (Bionic's only C++ library) does not meet fextl::move_only_function's needs for a
+  # noexcept std::function assignment, which FEXServerClient.cpp relies on. This library never
+  # runs FEXServer, so that file leaves FEX's Common target.
+  get_target_property(gport_common_sources Common SOURCES)
+  list(FILTER gport_common_sources EXCLUDE REGEX "FEXServerClient\\.cpp$")
+  set_target_properties(Common PROPERTIES SOURCES "${gport_common_sources}")
+endif()

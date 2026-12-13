@@ -1,4 +1,6 @@
-// spartanport: SDL3 window for the Vulkan swapchain (X11 or Wayland).
+// spartanport: SDL3 window for the Vulkan swapchain (X11 or Wayland). Not built on Android
+// (window_android.cpp).
+#ifndef __ANDROID__
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -336,3 +338,5 @@ bool WindowSDL::IsMinimized() const {
 }
 
 } // namespace Frontend
+
+#endif // !__ANDROID__

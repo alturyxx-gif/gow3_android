@@ -7,6 +7,8 @@
 #include "common/debug.h"
 #include "common/div_ceil.h"
 #include "common/error.h"
+#include "common/hybrid_mutex.h"
+#include "common/spin_lock.h"
 #include "common/range_lock.h"
 #include "common/signal_context.h"
 #include "core/emulator_settings.h"
@@ -224,6 +226,10 @@ struct PageManager::Impl {
     std::array<PageState, NUM_ADDRESS_PAGES> cached_pages{};
 #ifdef PTHREAD_ADAPTIVE_MUTEX_INITIALIZER_NP
     using LockType = Common::AdaptiveMutex;
+#elif defined(__ANDROID__)
+    // gport: Bionic has no adaptive mutex; a lock that sleeps after a short spin instead of
+    // Common::SpinLock (see common/hybrid_mutex.h).
+    using LockType = Common::HybridMutex;
 #else
     using LockType = Common::SpinLock;
 #endif

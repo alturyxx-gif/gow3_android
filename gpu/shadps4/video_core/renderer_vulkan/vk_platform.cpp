@@ -22,6 +22,10 @@
 #include "core/emulator_settings.h"
 #include "sdl_window.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
+#ifdef __ANDROID__
+#include <cstdlib>
+#include "vk_driver_loader.h"
+#endif
 
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -270,9 +274,19 @@ vk::UniqueInstance CreateInstance(Frontend::WindowSystemType window_type, bool e
     setenv("VK_DRIVER_FILES", icd_path.c_str(), true);
 #endif
 
+#ifdef __ANDROID__
+    // gport: no libvulkan is linked on Android: the phone's loader, or an adrenotools-style driver
+    // the app installed (SPARTAN_VULKAN_DRIVER), comes from gpu/shim/vk_driver_loader.cpp.
+    const auto gport_get_instance_proc_addr = gport_vk_get_instance_proc_addr();
+    ASSERT_MSG(gport_get_instance_proc_addr, "No Vulkan driver could be loaded (SPARTAN_VULKAN_DRIVER={})",
+               std::getenv("SPARTAN_VULKAN_DRIVER") ? std::getenv("SPARTAN_VULKAN_DRIVER") : "(unset)");
+    VULKAN_HPP_DEFAULT_DISPATCHER.init(
+        reinterpret_cast<PFN_vkGetInstanceProcAddr>(gport_get_instance_proc_addr));
+#else
     static vk::detail::DynamicLoader dl;
     VULKAN_HPP_DEFAULT_DISPATCHER.init(
         dl.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr"));
+#endif
 
     const auto [available_version_result, available_version] =
         VULKAN_HPP_DEFAULT_DISPATCHER.vkEnumerateInstanceVersion

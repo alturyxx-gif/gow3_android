@@ -814,6 +814,21 @@ Frame* Presenter::PrepareBlankFrame(bool present_thread) {
     return frame;
 }
 
+namespace {
+// gport: the AHB swapchain (Android) hands image ownership to the Android compositor across queue
+// families (VK_QUEUE_FAMILY_FOREIGN_EXT). SPARTAN_AHB_OWNERSHIP=0 keeps the layout transitions but
+// leaves both queue families IGNORED, as a VkSwapchainKHR does: a GPU fault that goes away with it
+// points at the ownership transfer rather than at the game.
+bool AhbOwnershipEnabled() {
+    static const bool enabled = [] {
+        const char* value = std::getenv("SPARTAN_AHB_OWNERSHIP");
+        return !(value && *value && std::strcmp(value, "0") == 0);
+    }();
+    return enabled;
+}
+constexpr std::pair<u32, u32> NoTransfer{VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED};
+} // namespace
+
 void Presenter::PresentLoadingFrame() {
     if (window.IsMinimized() || window.GetWidth() <= 0 || window.GetHeight() <= 0) {
         return;
@@ -839,7 +854,7 @@ void Presenter::PresentLoadingFrame() {
         .layerCount = VK_REMAINING_ARRAY_LAYERS,
     };
     const auto barrier = [&](vk::ImageLayout from, vk::ImageLayout to, vk::AccessFlags src,
-                             vk::AccessFlags dst) {
+                             vk::AccessFlags dst, std::pair<u32, u32> families = NoTransfer) {
         cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
                                vk::PipelineStageFlagBits::eAllCommands, {}, {}, {},
                                vk::ImageMemoryBarrier{
@@ -847,26 +862,34 @@ void Presenter::PresentLoadingFrame() {
                                    .dstAccessMask = dst,
                                    .oldLayout = from,
                                    .newLayout = to,
-                                   .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                   .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                   .srcQueueFamilyIndex = families.first,
+                                   .dstQueueFamilyIndex = families.second,
                                    .image = image,
                                    .subresourceRange = range,
                                });
     };
-    barrier(vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal, {},
-            vk::AccessFlagBits::eTransferWrite);
+    // gport: the image comes back from its consumer (on Android the app's compositor, in another
+    // queue family) and goes back to it below; a VkSwapchainKHR answers undefined / IGNORED.
+    barrier(swapchain.AcquireLayout(), vk::ImageLayout::eTransferDstOptimal, {},
+            vk::AccessFlagBits::eTransferWrite,
+            AhbOwnershipEnabled() ? swapchain.AcquireQueues() : NoTransfer);
     cmdbuf.clearColorImage(image, vk::ImageLayout::eTransferDstOptimal,
                            vk::ClearColorValue{std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f}},
                            range);
     barrier(vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eColorAttachmentOptimal,
             vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eColorAttachmentWrite);
     SpartanOverlay::Render(cmdbuf, swapchain.ImageView(), extent);
-    barrier(vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::ePresentSrcKHR,
-            vk::AccessFlagBits::eColorAttachmentWrite, {});
+    barrier(vk::ImageLayout::eColorAttachmentOptimal, swapchain.PresentLayout(),
+            vk::AccessFlagBits::eColorAttachmentWrite, {},
+            AhbOwnershipEnabled() ? swapchain.ReleaseQueues() : NoTransfer);
     SubmitInfo info{};
     info.AddWait(swapchain.GetImageAcquiredSemaphore());
     info.AddSignal(swapchain.GetPresentReadySemaphore());
     present_scheduler.Flush(info);
+    if (swapchain.NeedsSubmittedBeforePresent()) {
+        // gport: the AHB swapchain exports the present-ready semaphore as a sync file in Present().
+        present_scheduler.Finish();
+    }
     {
         std::scoped_lock submit_lock{Scheduler::submit_mutex};
         if (!swapchain.Present() && !window.IsMinimized() && window.GetWidth() > 0 &&
@@ -971,14 +994,19 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
             .baseArrayLayer = 0,
             .layerCount = VK_REMAINING_ARRAY_LAYERS,
         };
+        const auto acquire_families = AhbOwnershipEnabled() ? swapchain.AcquireQueues() : NoTransfer;
+        const auto release_families = AhbOwnershipEnabled() ? swapchain.ReleaseQueues() : NoTransfer;
         const std::array pre_barriers{
+            // gport: on Android the image comes back from the app's compositor: it left it in
+            // PresentLayout() and owns it in the FOREIGN queue family. A VkSwapchainKHR hands out
+            // a fresh image instead (undefined, IGNORED).
             vk::ImageMemoryBarrier{
                 .srcAccessMask = vk::AccessFlagBits::eNone,
                 .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
-                .oldLayout = vk::ImageLayout::eUndefined,
+                .oldLayout = swapchain.AcquireLayout(),
                 .newLayout = vk::ImageLayout::eTransferDstOptimal,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .srcQueueFamilyIndex = acquire_families.first,
+                .dstQueueFamilyIndex = acquire_families.second,
                 .image = swapchain_image,
                 .subresourceRange = color_range,
             },
@@ -1012,6 +1040,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
             CaptureScreenshot(instance, scheduler, cmdbuf, *frame);
         }
         // spartanport: the settings menu / FPS counter over the frame, at display resolution.
+        SpartanOverlay::PollInput();
         const bool overlay = SpartanOverlay::Visible();
         const std::array post_barriers{
             vk::ImageMemoryBarrier{
@@ -1021,7 +1050,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                                          : vk::AccessFlagBits::eNone,
                 .oldLayout = vk::ImageLayout::eTransferDstOptimal,
                 .newLayout = overlay ? vk::ImageLayout::eColorAttachmentOptimal
-                                     : vk::ImageLayout::ePresentSrcKHR,
+                                     : swapchain.PresentLayout(),
                 .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                 .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
                 .image = swapchain_image,
@@ -1047,15 +1076,32 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                 .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,
                 .dstAccessMask = vk::AccessFlagBits::eNone,
                 .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
-                .newLayout = vk::ImageLayout::ePresentSrcKHR,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .newLayout = swapchain.PresentLayout(),
+                .srcQueueFamilyIndex = release_families.first,
+                .dstQueueFamilyIndex = release_families.second,
                 .image = swapchain_image,
                 .subresourceRange = color_range,
             };
             cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput,
                                    vk::PipelineStageFlagBits::eBottomOfPipe,
                                    vk::DependencyFlagBits::eByRegion, {}, {}, to_present);
+        } else if (release_families.first != release_families.second) {
+            // gport: without the overlay the post barrier above already left the image in
+            // PresentLayout(), but it did not hand ownership over: a queue-family release needs
+            // its own barrier on the AHB path.
+            const vk::ImageMemoryBarrier hand_over{
+                .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+                .dstAccessMask = vk::AccessFlagBits::eNone,
+                .oldLayout = swapchain.PresentLayout(),
+                .newLayout = swapchain.PresentLayout(),
+                .srcQueueFamilyIndex = release_families.first,
+                .dstQueueFamilyIndex = release_families.second,
+                .image = swapchain_image,
+                .subresourceRange = color_range,
+            };
+            cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
+                                   vk::PipelineStageFlagBits::eAllCommands,
+                                   vk::DependencyFlagBits::eByRegion, {}, {}, hand_over);
         }
     }
     if (EmulatorSettings.IsVkHostMarkersEnabled()) {
@@ -1071,6 +1117,16 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     info.AddSignal(frame->present_done);
     const auto submit_start = profile ? Clock::now() : Clock::time_point{};
     scheduler.Flush(info);
+    if (swapchain.NeedsSubmittedBeforePresent()) {
+        // gport: the AHB swapchain exports the present-ready semaphore as a sync file in
+        // Present(); on Adreno an export while its signal is still pending lost the device, so the
+        // submission (it signals present_done) is waited for here. A VkSwapchainKHR needs none of
+        // this.
+        const auto waited = instance.GetDevice().waitForFences(frame->present_done, vk::True,
+                                                               std::numeric_limits<u64>::max());
+        ASSERT_MSG(waited == vk::Result::eSuccess, "Waiting before the AHB present export failed: {}",
+                   vk::to_string(waited));
+    }
     const auto present_start = profile ? Clock::now() : Clock::time_point{};
     if (profile) {
         profile->submit_ms += std::chrono::duration<double, std::milli>(

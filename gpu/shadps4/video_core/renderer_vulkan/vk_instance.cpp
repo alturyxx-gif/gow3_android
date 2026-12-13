@@ -310,8 +310,13 @@ bool Instance::CreateDevice() {
     };
 
     // Required
+#ifndef __ANDROID__
+    // gport: the Android swapchain is AHardwareBuffers (vk_swapchain_ahb.h), not VkSurfaceKHR /
+    // VkSwapchainKHR, so Android does not require this extension: directly loaded drivers such as
+    // Turnip do not expose it, and they run the AHB path fine.
     ASSERT_MSG(add_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME),
                "Required Vulkan extension unavailable: {}", VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+#endif
     ASSERT_MSG(add_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME),
                "Required Vulkan extension unavailable: {}", VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
     ASSERT_MSG(add_extension(VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME),
@@ -327,6 +332,23 @@ bool Instance::CreateDevice() {
                "Required Vulkan feature unavailable: robustImageAccess2");
     ASSERT_MSG(robustness2_features.nullDescriptor,
                "Required Vulkan feature unavailable: nullDescriptor");
+
+#ifdef __ANDROID__
+    // gport: the AHB swapchain imports AHardwareBuffers as VkImages and exports the present /
+    // acquire semaphores as sync files. Those entry points only resolve through
+    // vkGetDeviceProcAddr when their extensions are enabled (otherwise a call jumps to address 0),
+    // so they are hard requirements here. VK_QUEUE_FAMILY_FOREIGN_EXT hands image ownership between
+    // the Android compositor and this process.
+    ASSERT_MSG(add_extension("VK_ANDROID_external_memory_android_hardware_buffer"),
+               "Required Vulkan extension unavailable: VK_ANDROID_external_memory_android_hardware_buffer "
+               "(the AHardwareBuffer swapchain cannot import the app's buffers)");
+    ASSERT_MSG(add_extension(VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME),
+               "Required Vulkan extension unavailable: VK_KHR_external_semaphore_fd "
+               "(the AHardwareBuffer swapchain cannot hand fences to the app)");
+    ASSERT_MSG(add_extension(VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME),
+               "Required Vulkan extension unavailable: VK_EXT_queue_family_foreign "
+               "(the AHardwareBuffer swapchain cannot hand image ownership to the compositor)");
+#endif
 
     // Optional
     maintenance_5 = add_extension(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);

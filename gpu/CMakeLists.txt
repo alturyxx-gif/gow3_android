@@ -56,7 +56,16 @@ if (SPARTAN_NIXPORT)
     add_compile_definitions(SPARTAN_NIXPORT)
 endif()
 
-find_package(Vulkan REQUIRED)
+if (ANDROID)
+    # gport: no libvulkan is linked on Android (shim/vk_driver_loader.cpp loads the phone's loader or
+    # an app-installed driver), only the headers. The NDK's own Vulkan headers have no vulkan.hpp,
+    # so these come from tools/android/build_bionic_deps.sh: Vulkan::Vulkan is those headers.
+    find_package(VulkanHeaders CONFIG REQUIRED)
+    add_library(Vulkan::Vulkan INTERFACE IMPORTED)
+    target_link_libraries(Vulkan::Vulkan INTERFACE Vulkan::Headers)
+else()
+    find_package(Vulkan REQUIRED)
+endif()
 find_package(fmt REQUIRED)
 find_package(Boost REQUIRED)
 # spartanport (Windows): MSYS2 has no magic_enum/miniz packages; the submodules are used instead.
@@ -79,7 +88,7 @@ endif()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(XXHASH REQUIRED IMPORTED_TARGET libxxhash)
 pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
-if (NOT WIN32)
+if (NOT WIN32 AND NOT ANDROID)
     pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
 endif()
 find_package(miniz QUIET)
@@ -161,7 +170,13 @@ set(COMMON
     shadps4/common/string_util.cpp shadps4/common/thread.cpp shadps4/common/signal_context.cpp
     shim/common/logging/log.cpp)
 file(GLOB AVPLAYER CONFIGURE_DEPENDS shadps4/core/libraries/avplayer/*.cpp)
+if (ANDROID)
+    set(PKG_CONFIG_ARGN --static) # gport: static FFmpeg on Android: its private libraries (-lm) too
+endif()
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)
+if (ANDROID)
+    unset(PKG_CONFIG_ARGN)
+endif()
 file(GLOB SHIM_SOURCES CONFIGURE_DEPENDS shim/*.cpp shim/*/*.cpp)
 # Windows: a DLL cannot leave the runtime_* symbols for spartanport-probe.exe to resolve, so the
 # library is static there and linked into the executable.
@@ -192,6 +207,20 @@ set_source_files_properties(shim/spartanport_overlay.cpp PROPERTIES
 target_include_directories(spartanportgpu PRIVATE shim shadps4 ${SHADER_INCLUDE} third_party/gcn/include third_party/half/include)
 target_compile_definitions(spartanportgpu PRIVATE BOOST_ASIO_STANDALONE NDEBUG)
 target_compile_options(spartanportgpu PRIVATE -Wno-deprecated-declarations -Wno-missing-field-initializers)
+if (ANDROID)
+    # gport: the AHB swapchain (AHardwareBuffer_* from libnativewindow, the Android platform types
+    # of vulkan.hpp, the wire format shared with the app in tools/android/present). Every vulkan.hpp
+    # user must see the same platform macros (the dispatcher's layout depends on them).
+    target_compile_definitions(spartanportgpu PRIVATE VK_USE_PLATFORM_ANDROID_KHR)
+    target_include_directories(spartanportgpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tools/android/present)
+    target_link_libraries(spartanportgpu PRIVATE nativewindow)
+    target_link_options(spartanportgpu PRIVATE
+        # FFmpeg's arm64 assembly addresses its own tables with adrp/add: its symbols must not be
+        # preemptible inside the shared object.
+        -Wl,--exclude-libs,libavcodec.a:libavformat.a:libavutil.a:libswscale.a:libswresample.a
+        # The runtime_* functions come from spartanport-probe; the NDK's --no-undefined refuses them.
+        -Wl,-z,undefs)
+endif()
 # Runtime symbols (runtime_memory_*, runtime_process_*) resolve against spartanport-probe.
 if (NOT WIN32)
     target_link_options(spartanportgpu PRIVATE -Wl,--allow-shlib-undefined)
@@ -207,7 +236,7 @@ if (WIN32)
     target_compile_options(spartanportgpu PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/shim/spartanport_win_compat.h)
     target_include_directories(spartanportgpu PRIVATE third_party/xbyak)
     target_link_libraries(spartanportgpu PUBLIC Vulkan::Vulkan ws2_32 bcrypt ntdll synchronization winmm pdh)
-else()
+elseif (NOT ANDROID)
     target_link_libraries(spartanportgpu PUBLIC PkgConfig::X11)
 endif()
 

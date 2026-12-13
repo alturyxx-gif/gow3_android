@@ -25,6 +25,9 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count);
 
 /// Window thread, for every SDL event: true when the menu consumed it.
 bool HandleEvent(const SDL_Event& event);
+/// gport: present thread, every presented frame (even with nothing drawn): on Android reads the
+/// app's pad file and feeds it to HandleEvent (no SDL events there); nothing elsewhere.
+void PollInput();
 /// Turns SDL text input on while the menu edits a value (window thread, once per poll).
 void UpdateTextInput(SDL_Window* window);
 

@@ -15,6 +15,10 @@
 #include <pthread.h>
 #include <time.h>
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#define SDL_MAIN_HANDLED /* probe.c's main() is the real entry point: no SDL_main renaming */
+#include <SDL3/SDL_main.h>
+#endif
 
 #define PORTS 25
 #define ERR_NOT_OPENED ((int32_t)0x80260001)
@@ -71,8 +75,26 @@ static void sleep_until(uint64_t deadline) {
 static int sdl_audio(void) {
     if (sdl_ready<0) {
         const char *mode=getenv("SPARTAN_AUDIO");
+#ifdef __ANDROID__
+        /* gport: SDL for Android expects SDLActivity to call main(); until told otherwise it
+         * refuses every subsystem ("Application didn't initialize properly"). */
+        SDL_SetMainReady();
+#endif
         sdl_ready = (!mode || strcmp(mode,"none")) && SDL_InitSubSystem(SDL_INIT_AUDIO);
         printf("Runtime: audio backend %s\n", sdl_ready ? SDL_GetCurrentAudioDriver() : "timer (silent)");
+#ifdef __ANDROID__
+        /* gport: on Android the sink is SDL's disk driver writing into the app's FIFO
+         * (AudioBridge), which plays s16 stereo 48 kHz. The first opening decides the device's
+         * format, so it is pinned here once and kept open: every port's stream (and the trophy
+         * sound) is converted to it by SDL, and 7.1 ports fold to stereo (output_channels). */
+        const char *driver=getenv("SDL_AUDIO_DRIVER");
+        if (sdl_ready && driver && !strcmp(driver,"disk")) {
+            const SDL_AudioSpec pinned={SDL_AUDIO_S16,2,48000};
+            if (!SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&pinned))
+                fprintf(stderr,"Runtime: cannot open the Android audio sink (%s, output %s)\n",SDL_GetError(),
+                        getenv("SDL_AUDIO_DISK_OUTPUT_FILE") ? getenv("SDL_AUDIO_DISK_OUTPUT_FILE") : "(unset)");
+        }
+#endif
     }
     return sdl_ready;
 }
