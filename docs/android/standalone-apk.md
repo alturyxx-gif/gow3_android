@@ -22,8 +22,10 @@ bash tools/android/apk/build_release_apk.sh    # payload + signed APK: out/relea
 | `SPARTAN_PGO` / `SPARTAN_PGO_DIR` | `off` | `generate`: instrumented build; `use`: build with a profile (see below) |
 
 Without a signing key in `GOW3_KEYSTORE*`, the APK is signed with a local development key.
-An APK signed with another key cannot update an installed one: Android asks to uninstall the
-old app first, **which deletes its saves**. Export them first (About → Saves → Export).
+The app id is `com.spartanport.android` ("SpartanPort"): it installs beside the 2.x
+"God of War III" app (`com.gow3.android.bionic`) and never replaces it. The two keep separate
+data, so saves made in the old app stay there: export them there and import them here
+(About → Saves) to carry them over.
 
 ## Settings that matter for speed
 
