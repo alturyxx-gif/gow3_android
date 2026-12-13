@@ -17,6 +17,9 @@ namespace Vulkan::DriverPipelineCache {
 namespace {
 
 std::atomic<u32> g_built{0};
+/// Size of the data loaded at start, then of the last save: a merged cache of the same size holds
+/// the same pipelines (cache hits count as built too), so it is not written again.
+std::atomic<size_t> g_known_size{0};
 
 constexpr size_t MaxBytes = 512ull << 20;
 constexpr auto SaveInterval = std::chrono::seconds(20);
@@ -92,6 +95,7 @@ std::vector<u8> Load(const Instance& instance) {
         return {};
     }
     std::printf("Driver pipeline cache: %.1f MB loaded\n", data.size() / 1048576.0);
+    g_known_size.store(data.size(), std::memory_order_relaxed);
     return data;
 }
 
@@ -161,6 +165,10 @@ void Saver::Save() {
     if (data.empty() || !Matches(instance, data)) {
         return;
     }
+    if (data.size() == g_known_size.load(std::memory_order_relaxed)) {
+        saved_count = built; // the warm-up's cache hits: nothing new
+        return;
+    }
     const auto path = FilePath();
     auto temp = path;
     temp += ".tmp";
@@ -181,6 +189,7 @@ void Saver::Save() {
         return;
     }
     saved_count = built;
+    g_known_size.store(data.size(), std::memory_order_relaxed);
     std::printf("Driver pipeline cache: %.1f MB saved (%u pipelines this run) in %.0f ms\n",
                 data.size() / 1048576.0, built,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -

@@ -717,7 +717,7 @@ public final class GameActivity extends Activity
                 float rate=mode.getRefreshRate();
                 if (frames>1) {
                     if (Math.abs(rate-target)<1) id=mode.getModeId();
-                } else if (target<1000 && rate>=target-1) {
+                } else if (target<1000 && rate>=Math.max(target,60f)-1) { // UI and touch at 60 Hz or more
                     float ratio=rate/target;
                     if (Math.abs(ratio-Math.round(ratio))<0.02f && rate<matched) { matched=rate; id=mode.getModeId(); }
                 }
