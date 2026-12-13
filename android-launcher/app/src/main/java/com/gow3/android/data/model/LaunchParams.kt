@@ -234,6 +234,15 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_fast_cores,
         ),
         LaunchParam(
+            key = "jit_disk_cache", labelRes = R.string.param_jit_disk_cache, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_jit_disk_cache,
+        ),
+        LaunchParam(
             key = "gpu_profile", labelRes = R.string.param_gpu_profile, category = LaunchCategory.PERFORMANCE,
             options = listOf(
                 LaunchOption("0", R.string.param_option_off),

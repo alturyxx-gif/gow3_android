@@ -110,6 +110,13 @@ if [ "$(setting fex_tso)" = 1 ]; then
     export FEX_TSOENABLED=1 FEX_VECTORTSOENABLED=1 FEX_MEMCPYSETTSOENABLED=1 FEX_HALFBARRIERTSOENABLED=1
     echo "FEX: x86 memory ordering on every access (fex_tso=1)"
 fi
+# jit_disk_cache (gow3.ini): 1 keeps FEX's translated blocks of the game's code in
+# $HOME/.cache/fex-emu/DiskCache for the next start (blocks found by a hash of their x86 bytes,
+# so a patch or update misses instead of running stale code). Experimental, off by default.
+if [ "$(setting jit_disk_cache)" = 1 ]; then
+    export FEX_DISKCACHE=1
+    echo "FEX: translated code kept on disk (jit_disk_cache=1)"
+fi
 
 # ---- Profile-guided optimization: an instrumented build (SPARTAN_PGO=generate) writes its counters
 # here every 30 s (gpu/shim/spartanportgpu.cpp), merged per library (%m); the app's log export

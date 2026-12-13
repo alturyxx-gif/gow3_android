@@ -44,6 +44,7 @@
     <string name="param_fex_tso">Strict x86 memory ordering</string>
     <string name="param_ahb_early_export">Early frame hand-off</string>
     <string name="param_fast_cores">Fast cores for the render chain</string>
+    <string name="param_jit_disk_cache">Save translated CPU code (experimental)</string>
     <string name="param_gpu_profile">GPU profiling</string>
     <string name="param_sharpen">Sharpening</string>
     <string name="param_sharpness">Sharpening strength</string>
@@ -158,6 +159,7 @@
     <string name="param_desc_frames_queued">How many frames the game prepares ahead of what the screen shows. Lower numbers cut input lag; higher numbers can improve smoothness on weaker hardware.</string>
     <string name="param_desc_fex_tso">Makes the CPU emulator order every memory access the way an x86 CPU does. Slower; only turn it on if the game crashes or shows corruption that goes away with it.</string>
     <string name="param_desc_ahb_early_export">Hands each frame to the screen while the GPU is still finishing it, instead of waiting for it every frame. Turn it off only if the game stops with a GPU error (device lost).</string>
+    <string name="param_desc_jit_disk_cache">Keeps the game\'s x86 code, once translated for this phone\'s CPU, on disk for the next start, so loading and the first minutes of a level stutter less. New and untested on phones: turn it off if the game crashes or behaves oddly.</string>
     <string name="param_desc_fast_cores">Runs the game\'s main thread and the GPU command thread on the phone\'s fastest cores. Each frame passes through them in turn, so this can keep the GPU from waiting. Uses more power.</string>
     <string name="param_desc_gpu_profile">Writes how long the GPU spends on each rendering pass, and how busy each thread is, to the game log every 5 seconds, for finding what to optimize. The game runs slower while it is on; send the log export afterwards.</string>
     <string name="param_desc_anisotropy">Sharpens floors and walls viewed at an angle. Higher values may use a little more GPU bandwidth. Takes effect on the next launch.</string>
