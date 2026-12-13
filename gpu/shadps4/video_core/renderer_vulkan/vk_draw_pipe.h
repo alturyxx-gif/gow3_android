@@ -11,6 +11,13 @@
 
 #pragma once
 
+#ifdef __linux__
+#include <climits>
+#include <cstdint>
+#include <linux/futex.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 #include <cstdlib>
 #include "spartanport_threads.h"
 
@@ -121,11 +128,18 @@ public:
         }
         while (true) {
             drain_waiting.store(true, std::memory_order_seq_cst);
-            const u64 seen = consumed.load(std::memory_order_seq_cst);
-            if (seen == head) {
+            const u32 word = drain_word.load(std::memory_order_seq_cst);
+            if (consumed.load(std::memory_order_seq_cst) == head) {
                 break;
             }
-            consumed.wait(seen, std::memory_order_seq_cst);
+            // Straight to the kernel: std::atomic::wait first polls the clock for tens of
+            // microseconds (clock_gettime was most of what was left of this wait).
+#ifdef __linux__
+            syscall(SYS_futex, reinterpret_cast<u32*>(&drain_word), FUTEX_WAIT_PRIVATE, word,
+                    nullptr, nullptr, 0);
+#else
+            drain_word.wait(word, std::memory_order_seq_cst);
+#endif
         }
         drain_waiting.store(false, std::memory_order_relaxed);
         const u64 waited = Common::FencedRDTSC() - start;
@@ -229,10 +243,17 @@ private:
     alignas(64) std::atomic<u64> consumed{0};
     /// spartanport: stage A sleeps in Drain (consumed.wait); stage B wakes it only then.
     std::atomic<bool> drain_waiting{false};
+    std::atomic<u32> drain_word{0}; ///< futex word: bumped for each wake
     void WakeDrain() noexcept {
         std::atomic_thread_fence(std::memory_order_seq_cst);
         if (drain_waiting.load(std::memory_order_relaxed)) {
-            consumed.notify_all();
+            drain_word.fetch_add(1, std::memory_order_seq_cst);
+#ifdef __linux__
+            syscall(SYS_futex, reinterpret_cast<u32*>(&drain_word), FUTEX_WAKE_PRIVATE, INT32_MAX,
+                    nullptr, nullptr, 0);
+#else
+            drain_word.notify_all();
+#endif
         }
     }
     alignas(64) std::atomic<u32> wake{0};
