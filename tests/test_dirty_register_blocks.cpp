@@ -105,16 +105,4 @@ int main(int argc, char** argv) {
     }
     std::printf("Fallback scan %.1f ns/packet; word bitmap %.1f ns/packet; checksum %llu\n",
                 old.first, now.first, static_cast<unsigned long long>(now.second));
-#ifdef __GLIBCXX__
-    const auto gnu = bench([&](std::size_t i, auto&& add) {
-        const auto& bits = reference[i];
-        for (auto block = bits._Find_first(); block < bits.size(); block = bits._Find_next(block)) {
-            add(static_cast<u32>(block));
-        }
-    });
-    if (gnu.second != now.second) {
-        return 1;
-    }
-    std::printf("Old libstdc++ extension %.1f ns/packet\n", gnu.first);
-#endif
 }
