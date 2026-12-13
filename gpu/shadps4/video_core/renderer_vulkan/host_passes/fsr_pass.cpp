@@ -197,9 +197,21 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
                (AF1)height);
     consts.Sample[0] = hdr && !settings.use_rcas ? 1 : 0;
 
+    // spartanport: at the output size (FSR 1 off, RCAS on: the usual native case) EASU upscaled
+    // 1:1, a 12-tap filter over every pixel for nothing (with RCAS, 1.13 ms per frame at 1080p on
+    // the Adreno 830, both passes together). RCAS then reads the input directly: it samples it the
+    // way EASU did, and EASU wrote without the HDR conversion when RCAS follows (Sample[0] above),
+    // so RCAS sees the same values. SPARTAN_RCAS_EASU=1 keeps the 1:1 EASU pass.
+    static const bool keep_native_easu = [] {
+        const char* value = std::getenv("SPARTAN_RCAS_EASU");
+        return value && value[0] == '1';
+    }();
+    const bool skip_easu = settings.use_rcas && !keep_native_easu &&
+                           width == input_size.width && height == input_size.height;
+
     if (settings.use_rcas) {
 
-        { // easu
+        if (!skip_easu) { // easu
             std::array<vk::DescriptorImageInfo, 3> img_info{{
                 {
                     .imageView = input,
@@ -277,7 +289,7 @@ vk::ImageView FsrPass::Render(vk::CommandBuffer cmdbuf, vk::ImageView input,
 
             std::array<vk::DescriptorImageInfo, 3> img_info{{
                 {
-                    .imageView = img.intermediary_image_view.get(),
+                    .imageView = skip_easu ? input : img.intermediary_image_view.get(),
                     .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal,
                 },
                 {
