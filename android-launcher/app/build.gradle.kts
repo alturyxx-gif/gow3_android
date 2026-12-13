@@ -22,8 +22,8 @@ android {
         applicationId = "com.spartanport.android"
         minSdk = 28
         targetSdk = 28
-        versionCode = 3000016
-        versionName = "3.0.0-bionic-v16"
+        versionCode = 3000017
+        versionName = "3.0.0-bionic-v17"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
