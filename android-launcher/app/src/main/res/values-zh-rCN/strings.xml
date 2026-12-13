@@ -153,8 +153,8 @@
     <string name="param_desc_gpu_profile">每 5 秒把 GPU 在每个渲染阶段的耗时写入游戏日志，用于查找优化点。开启时游戏会变慢；之后请导出日志。</string>
     <string name="param_desc_anisotropy">让斜视角下的地板与墙面纹理更清晰。数值越高可能多占用一点 GPU 带宽。下次启动生效。</string>
     <string name="param_desc_vibration">按比例调节手柄振动强度，0% 表示关闭振动。游戏运行时立即生效。</string>
-    <string name="param_desc_sharpen">锐化升采样后的画面（全部强度档位对所有超分算法生效）。超分为 OFF 时无效果。</string>
-    <string name="param_desc_sharpness">锐化强度（0.00–2.00）。仅在锐化开启时生效。</string>
+    <string name="param_desc_sharpen">锐化最终画面（RCAS）。1080p 下每帧约占 0.3–1 毫秒 GPU 时间；关闭可略微提速并降低发热。</string>
+    <string name="param_desc_sharpness">锐化的强度。仅在锐化开启时生效。</string>
     <string name="param_desc_display_stretch">画面铺满屏幕的方式：适配=保持宽高比居中（留黑边）；拉伸铺满=强制拉满整屏（画面会变形）；裁切铺满=保持宽高比放大到覆盖整屏、居中裁掉溢出（无黑边、无变形，边缘视野略有裁切）。下次启动生效。</string>
     <string name="param_skip_animations">跳过动画</string>
     <string name="param_desc_skip_animations">跳过开场 logo 与开场动画，并允许在游戏中按 X 跳过任意视频。与补丁页是同一组开关。</string>

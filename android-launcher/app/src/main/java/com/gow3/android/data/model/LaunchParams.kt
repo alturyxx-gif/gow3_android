@@ -111,30 +111,26 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_anisotropy,
         ),
         LaunchParam(
-            // FSR 后处理锐化开关；upscaler=off 时运行时安全忽略（不联动禁用，
-            // 避免 UI 引入跨参数状态依赖，见 change design Risks）。
-            key = "sharpen", labelRes = R.string.param_sharpen, category = LaunchCategory.GRAPHICS,
+            // gport: the display's RCAS sharpening (gow3.ini rcas, the engine's SpartanSettings::rcas,
+            // on by default). The upscaler's own sharpening (sharpen/sharpness) has no effect on
+            // Android, where the upscaler stays off: these rows took its place.
+            key = "rcas", labelRes = R.string.param_sharpen, category = LaunchCategory.GRAPHICS,
             options = listOf(
                 LaunchOption("0", R.string.param_option_off),
                 LaunchOption("1", R.string.param_option_on),
             ),
-            defaultValue = "0",
+            defaultValue = "1",
             descriptionRes = R.string.param_desc_sharpen,
         ),
         LaunchParam(
-            // RCAS 锐化强度，运行时 Clamp 到 0.0–2.0；离散档位与 ParamRow 下拉交互一致，
-            // 连续 SeekBar 留待有真实需求再加（change design D3）。
-            key = "sharpness", labelRes = R.string.param_sharpness, category = LaunchCategory.GRAPHICS,
+            key = "rcas_strength", labelRes = R.string.param_sharpness, category = LaunchCategory.GRAPHICS,
             options = listOf(
-                LaunchOption("0.00", R.string.param_option_sharpness_000),
-                LaunchOption("0.25", R.string.param_option_sharpness_025),
-                LaunchOption("0.50", R.string.param_option_sharpness_050),
-                LaunchOption("0.75", R.string.param_option_sharpness_075),
-                LaunchOption("1.00", R.string.param_option_sharpness_100),
-                LaunchOption("1.50", R.string.param_option_sharpness_150),
-                LaunchOption("2.00", R.string.param_option_sharpness_200),
+                LaunchOption("25", R.string.param_option_25_percent),
+                LaunchOption("50", R.string.param_option_50_percent),
+                LaunchOption("75", R.string.param_option_75_percent),
+                LaunchOption("100", R.string.param_option_100_percent),
             ),
-            defaultValue = "0.50",
+            defaultValue = "75",
             descriptionRes = R.string.param_desc_sharpness,
         ),
         LaunchParam(

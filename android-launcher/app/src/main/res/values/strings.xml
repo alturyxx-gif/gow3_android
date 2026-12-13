@@ -170,8 +170,8 @@
     <string name="param_desc_gpu_profile">Writes how long the GPU spends on each rendering pass, and how busy each thread is, to the game log every 5 seconds, for finding what to optimize. The game runs slower while it is on; send the log export afterwards.</string>
     <string name="param_desc_anisotropy">Sharpens floors and walls viewed at an angle. Higher values may use a little more GPU bandwidth. Takes effect on the next launch.</string>
     <string name="param_desc_vibration">Scales the gamepad vibration strength. 0% disables vibration. Takes effect immediately while the game is running.</string>
-    <string name="param_desc_sharpen">Sharpens the upscaled image (the full strength range applies to every upscaler). Has no effect while the upscaler is OFF.</string>
-    <string name="param_desc_sharpness">Strength of the sharpening pass (0.00–2.00). Only used when sharpening is ON.</string>
+    <string name="param_desc_sharpen">Sharpens the final image (RCAS). Costs about 0.3–1 ms of GPU time per frame at 1080p; turn it off for a little more speed and less heat.</string>
+    <string name="param_desc_sharpness">How strong the sharpening is. Only used when sharpening is on.</string>
     <string name="param_desc_display_stretch">How the picture fills the screen: Fit keeps the aspect ratio and leaves black bars; Stretch fills the screen but distorts the picture; Crop to fill keeps the aspect ratio, scales the picture until it covers the whole screen and crops the overflow (no bars, no distortion, some edge vision is lost). Takes effect on the next launch.</string>
     <string name="param_skip_animations">Skip animations</string>
     <string name="param_desc_skip_animations">Skips the intro logos and opening videos, and lets you skip any in-game video with the X button. Same switches as the Patches page.</string>

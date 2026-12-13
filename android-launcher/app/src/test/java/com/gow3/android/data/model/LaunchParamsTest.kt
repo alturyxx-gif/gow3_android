@@ -39,7 +39,7 @@ class LaunchParamsTest {
     @Test fun `graphics category holds the image quality params`() {
         assertEquals(
             // upscaler 行已随超分收尾移除（时间域路径未接通，run-bionic 硬性 off）
-            setOf("render_resolution", "anisotropy", "sharpen", "sharpness", "display_stretch"),
+            setOf("render_resolution", "anisotropy", "rcas", "rcas_strength", "display_stretch"),
             LaunchParams.forCategory(LaunchCategory.GRAPHICS).map { it.key }.toSet(),
         )
     }
@@ -89,8 +89,8 @@ class LaunchParamsTest {
         assertFalse("upscaler" in byKey)
         assertEquals("720p", LaunchParams.valueOf(empty, byKey.getValue("render_resolution")))
         assertEquals("0", LaunchParams.valueOf(empty, byKey.getValue("anisotropy")))
-        assertEquals("0", LaunchParams.valueOf(empty, byKey.getValue("sharpen")))
-        assertEquals("0.50", LaunchParams.valueOf(empty, byKey.getValue("sharpness")))
+        assertEquals("1", LaunchParams.valueOf(empty, byKey.getValue("rcas")))
+        assertEquals("75", LaunchParams.valueOf(empty, byKey.getValue("rcas_strength")))
         assertEquals("0", LaunchParams.valueOf(empty, byKey.getValue("display_stretch")))
         assertEquals("60", LaunchParams.valueOf(empty, byKey.getValue("fps_limit")))
         assertEquals("60", LaunchParams.valueOf(empty, byKey.getValue("engine_fps")))
@@ -99,10 +99,9 @@ class LaunchParamsTest {
         assertEquals("100", LaunchParams.valueOf(empty, byKey.getValue("vibration")))
     }
 
-    @Test fun `sharpness offers the discrete clamp-domain tiers`() {
-        val sharpness = LaunchParams.all.first { it.key == "sharpness" }
-        assertEquals(listOf("0.00", "0.25", "0.50", "0.75", "1.00", "1.50", "2.00"),
-            sharpness.options.map { it.value })
+    @Test fun `sharpening strength offers the engine's percent steps`() {
+        val strength = LaunchParams.all.first { it.key == "rcas_strength" }
+        assertEquals(listOf("25", "50", "75", "100"), strength.options.map { it.value })
     }
 
     @Test fun `patch settings are gated without a catalog and filtered with one`() {
@@ -114,7 +113,7 @@ class LaunchParamsTest {
         assertTrue(LaunchParams.isPatchSetting("render_resolution"))
         assertTrue(LaunchParams.isPatchSetting("engine_fps"))
         assertFalse(LaunchParams.isPatchSetting("upscaler"))
-        assertFalse(LaunchParams.isPatchSetting("sharpen"))
+        assertFalse(LaunchParams.isPatchSetting("rcas"))
 
         // gport: the 3.0 catalogue: 480p..1080p and more resolution patches, 120/240 FPS patches.
         val c = catalog()
@@ -126,7 +125,7 @@ class LaunchParamsTest {
         // 非补丁参数不受 catalog 影响（含无目录时保持可编辑的 display_stretch）。
         assertTrue(noCatalog.getValue("display_stretch").enabled)
         assertFalse("upscaler" in gated)
-        assertTrue(gated.getValue("sharpness").enabled)
+        assertTrue(gated.getValue("rcas_strength").enabled)
         assertTrue(gated.getValue("display_stretch").enabled)
 
         // CUSA01715：带 120/240 帧率补丁，档位应随目录出现。

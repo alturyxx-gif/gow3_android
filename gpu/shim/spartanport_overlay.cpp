@@ -522,6 +522,7 @@ void ImageTab() {
         ImGui::EndTable();
     }
     const int iw = s.image_width, ih = s.image_height, ww = s.window_width, wh = s.window_height;
+#ifndef __ANDROID__ // gport: on Android sharpening (RCAS) is set in the app's settings
     const bool downscaling = iw > ww || ih > wh;
     const bool rcas_blocked = s.rcas && !s.rcas_applied;
     Separator("Sharpening");
@@ -537,6 +538,7 @@ void ImageTab() {
         ImGui::EndDisabled();
         ImGui::EndTable();
     }
+#endif
     Separator("Upscaling (applied on restart)");
     if (BeginRows("##upscaling")) {
         // The launcher's choices and order (options.rs UPSCALERS, PRESETS); the same values as the

@@ -225,12 +225,14 @@ final class SettingsDialog {
         // tune its multiplier / flow scale / performance mode from the in-game drawer.
 
         heading(box,"Image");
-        final Switch sharpen=toggle(box,"Sharpening","1".equals(get("sharpen","0")));
+        // gport: the display's RCAS sharpening (rcas, rcas_strength 0-100): the upscaler's own
+        // sharpening (sharpen/sharpness) does nothing on Android, where the upscaler stays off.
+        final Switch sharpen=toggle(box,"Sharpening","1".equals(get("rcas","1")));
         final TextView sharpLabel=new TextView(activity); sharpLabel.setTextSize(14); box.addView(sharpLabel);
         final SeekBar sharpness=new SeekBar(activity); sharpness.setMax(100);
-        float initial=0.5f;
-        try { initial=Float.parseFloat(get("sharpness","0.5")); } catch (NumberFormatException ignored) {}
-        sharpness.setProgress(Math.round(Math.max(0,Math.min(1,initial))*100));
+        int initial=75;
+        try { initial=Integer.parseInt(get("rcas_strength","75")); } catch (NumberFormatException ignored) {}
+        sharpness.setProgress(Math.max(0,Math.min(100,initial)));
         SeekBar.OnSeekBarChangeListener sharpText=new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s,int p,boolean user) { sharpLabel.setText("Sharpness: "+p+"%"); }
             @Override public void onStartTrackingTouch(SeekBar s) {}
@@ -295,8 +297,8 @@ final class SettingsDialog {
                 changed.put("fps_limit",FPS_VALUES[Math.max(0,checkedIndex(fpsLimit))]);
                 // 超分输出：只在档位组可用时写（无可用档 = 无超分放大，不动 output_res）。
                 if (outputs!=null) changed.put("output_res",available.get(Math.max(0,checkedIndex(outputs))));
-                changed.put("sharpen",sharpen.isChecked() ? "1" : "0");
-                changed.put("sharpness",String.format(Locale.ROOT,"%.2f",sharpness.getProgress()/100f));
+                changed.put("rcas",sharpen.isChecked() ? "1" : "0");
+                changed.put("rcas_strength",Integer.toString(sharpness.getProgress()));
                 // show_fps 随引擎 FPS 退役不再写回（见上方注释）。
                 // thor_cpus / effect_* / model_lod 随上面三段一起注释掉了，这里也不写。
                 apply(changed);
