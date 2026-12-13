@@ -320,9 +320,11 @@ void Scheduler::WaitHostCopies() {
         SpartanStats::WaitTimer timer{SpartanStats::host_copies_wait_ns};
         SpartanStats::host_copy_waits.fetch_add(1, std::memory_order_relaxed);
         KickRecording(true);
-        while (host_copies_done.load(std::memory_order_acquire) < host_copies_issued) {
-            std::this_thread::yield();
-        }
+        // spartanport: sleeps instead of yielding (~5% of the draw recording thread on the S25 Ultra).
+        const u64 issued = host_copies_issued;
+        host_copies_wait.Wait([&] {
+            return host_copies_done.load(std::memory_order_acquire) >= issued;
+        });
     }
     SpartanStats::WaitTimer timer{SpartanStats::copy_threads_wait_ns};
     SpartanCopy::WaitAsync();
