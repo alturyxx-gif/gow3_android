@@ -20,6 +20,7 @@
 #include <FEXCore/Utils/LogManager.h>
 #include <FEXCore/Utils/LongJump.h>
 #include <FEXCore/Utils/SignalScopeGuards.h>
+#include <FEXCore/Utils/Threads.h>
 #include <FEXCore/Utils/TypeDefines.h>
 
 #include <array>
@@ -37,6 +38,9 @@
 #include <sys/uio.h>
 #include <ucontext.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
 
 extern char** environ;
 
@@ -262,6 +266,79 @@ public:
 Handler handler;
 Delegator delegator;
 
+// FEXCore's own background threads (the code disk cache's writer): FEXInterpreter installs these
+// from its Linux frontend; without them the first one aborts ("Frontend didn't setup thread
+// creation!"). Plain host threads: they never run guest code.
+class HostThread final : public FEXCore::Threads::Thread {
+public:
+    HostThread(FEXCore::Threads::ThreadFunc func, void* arg, FEXCore::Threads::Flags flags, const char* name) {
+        // The start data is the thread's own: FEXCore may drop this object right after detach().
+        auto* start = new Start {func, arg, flags.LowPriority, {}};
+        if (name) {
+            std::strncpy(start->name, name, sizeof(start->name) - 1);
+        }
+        started = pthread_create(&thread, nullptr, &HostThread::Run, start) == 0;
+        if (!started) {
+            delete start;
+            Fatal("cannot create a FEXCore thread");
+        }
+    }
+    ~HostThread() override {
+        if (started && !finished_by_join && !detached) {
+            pthread_detach(thread);
+        }
+    }
+    bool joinable() override {
+        return started && !finished_by_join && !detached;
+    }
+    bool join(void** ret) override {
+        if (!joinable()) {
+            return false;
+        }
+        finished_by_join = pthread_join(thread, ret) == 0;
+        return finished_by_join;
+    }
+    bool detach() override {
+        if (!joinable()) {
+            return false;
+        }
+        detached = pthread_detach(thread) == 0;
+        return detached;
+    }
+    bool IsSelf() override {
+        return started && pthread_equal(thread, pthread_self());
+    }
+
+private:
+    struct Start {
+        FEXCore::Threads::ThreadFunc func;
+        void* arg;
+        bool low_priority;
+        char name[16];
+    };
+    static void* Run(void* start_ptr) {
+        const Start start = *static_cast<Start*>(start_ptr);
+        delete static_cast<Start*>(start_ptr);
+        if (start.name[0]) {
+            pthread_setname_np(pthread_self(), start.name);
+        }
+        if (start.low_priority) {
+            setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);
+        }
+        FEXCore::Allocator::InitializeThread();
+        return start.func(start.arg);
+    }
+
+    pthread_t thread {};
+    bool started = false, finished_by_join = false, detached = false;
+};
+
+fextl::unique_ptr<FEXCore::Threads::Thread> CreateHostThread(FEXCore::Threads::ThreadFunc func, void* arg,
+                                                             FEXCore::Threads::Flags flags, const char* name) {
+    return fextl::make_unique<HostThread>(func, arg, flags, name);
+}
+void CleanupAfterFork() {}
+
 void LogMessage(LogMan::DebugLevels level, const char* message) {
     static const bool verbose = std::getenv("GPORT_FEX_LOG") != nullptr;
     if (level <= LogMan::ERROR || verbose) {
@@ -313,6 +390,7 @@ void gport_guest_cpu_init(void* (*map)(size_t size, int prot)) {
     FEXCore::Allocator::Setup48BitAllocatorIfExists(sysconf(_SC_PAGESIZE));
     // FEXCore's allocator must outlive the static destructors that would free it.
     std::atexit(FEXCore::Allocator::ClearHooks);
+    FEXCore::Threads::Thread::SetInternalPointers({.CreateThread = CreateHostThread, .CleanupAfterFork = CleanupAfterFork});
     LogMan::Throw::InstallHandler(LogAssert);
     LogMan::Msg::InstallHandler(LogMessage);
     FEX::Config::LoadConfig("bb-probe", environ);
