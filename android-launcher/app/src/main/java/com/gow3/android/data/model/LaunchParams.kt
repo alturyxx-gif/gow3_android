@@ -234,6 +234,24 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_fast_cores,
         ),
         LaunchParam(
+            key = "display_match_fps", labelRes = R.string.param_display_match_fps, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "1",
+            descriptionRes = R.string.param_desc_display_match_fps,
+        ),
+        LaunchParam(
+            key = "guest_ftz", labelRes = R.string.param_guest_ftz, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "1",
+            descriptionRes = R.string.param_desc_guest_ftz,
+        ),
+        LaunchParam(
             key = "jit_disk_cache", labelRes = R.string.param_jit_disk_cache, category = LaunchCategory.PERFORMANCE,
             options = listOf(
                 LaunchOption("0", R.string.param_option_off),

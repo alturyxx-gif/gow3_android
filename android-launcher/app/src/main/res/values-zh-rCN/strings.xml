@@ -43,6 +43,8 @@
     <string name="param_fex_tso">严格 x86 内存顺序</string>
     <string name="param_ahb_early_export">提前交帧</string>
     <string name="param_fast_cores">渲染链使用大核</string>
+    <string name="param_display_match_fps">屏幕刷新率匹配帧率上限</string>
+    <string name="param_guest_ftz">PS4 浮点模式</string>
     <string name="param_jit_disk_cache">保存已翻译的 CPU 代码（实验性）</string>
     <string name="param_gpu_profile">GPU 性能分析</string>
     <string name="param_sharpen">锐化</string>
@@ -142,6 +144,8 @@
     <string name="param_desc_frames_queued">游戏在屏幕上显示之前预先准备多少帧。数值越低越能降低输入延迟；数值越高在较弱的硬件上可能更流畅。</string>
     <string name="param_desc_fex_tso">让 CPU 模拟器像 x86 那样对每次内存访问排序。更慢；只在游戏崩溃或花屏且开启后消失时使用。</string>
     <string name="param_desc_ahb_early_export">GPU 还在完成当前帧时就把它交给屏幕，而不是每帧等待。更快；若游戏因 GPU 错误（设备丢失）退出请关闭。</string>
+    <string name="param_desc_display_match_fps">让屏幕以适合帧率上限的最低刷新率运行（30 或 60 FPS 上限时为 60 Hz），而不是 120 Hz，以节省电量。如果游戏低于上限时画面不均匀，请关闭。</string>
+    <string name="param_desc_guest_ftz">按 PS4 的方式处理极小数值（清零），与 PC 版一致。如果更新后物理或动画异常，请关闭。</string>
     <string name="param_desc_jit_disk_cache">将游戏已翻译为本机 CPU 指令的 x86 代码保存到磁盘，下次启动时直接使用，减少加载和关卡开头的卡顿。尚未在手机上测试：如果游戏崩溃或表现异常，请关闭。</string>
     <string name="param_desc_fast_cores">让游戏主线程和 GPU 命令线程运行在手机最快的核心上。每一帧依次经过它们，这可以减少 GPU 等待。耗电更多。</string>
     <string name="param_desc_gpu_profile">每 5 秒把 GPU 在每个渲染阶段的耗时写入游戏日志，用于查找优化点。开启时游戏会变慢；之后请导出日志。</string>

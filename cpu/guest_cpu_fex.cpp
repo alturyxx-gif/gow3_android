@@ -145,6 +145,23 @@ GuestThread* Current() {
     CPUState::SetGDTLimit(code, 0xF'FFFFU);
     code->L = 1;
     s.cs_cached = 0;
+    // The PS4's MXCSR (flush-to-zero and denormals-are-zero, as runtime_orbis_fpu sets on x86-64
+    // hosts): FEXCore starts every thread at 0x1F80, and the game never loads MXCSR itself, so its
+    // math kept denormals that the PS4 flushes (physics drift, slower denormal paths).
+    // FEXCore takes DAZ from this state on every entry (FPCR.FIZ, with FEAT_AFP); FTZ lives in the
+    // host thread's FPCR.FZ, which it only writes on LDMXCSR, so it is set here as well.
+    // SPARTAN_GUEST_FTZ=0 keeps FEXCore's default.
+    static const bool orbis_fpu = [] {
+        const char* value = std::getenv("SPARTAN_GUEST_FTZ");
+        return !(value && value[0] == '0');
+    }();
+    if (orbis_fpu) {
+        s.mxcsr = 0x9FC0;
+        uint64_t fpcr;
+        asm volatile("mrs %0, fpcr" : "=r"(fpcr));
+        fpcr |= uint64_t {1} << 24; // FZ
+        asm volatile("msr fpcr, %0" : : "r"(fpcr));
+    }
     frame->Pointers.ThunkCallbackRet = callback_ret;
     {
         std::lock_guard lock(threads_lock);

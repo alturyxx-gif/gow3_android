@@ -706,12 +706,25 @@ public final class GameActivity extends Activity
             android.view.Display display=Build.VERSION.SDK_INT>=30 ? getDisplay() : getWindowManager().getDefaultDisplay();
             android.view.Display.Mode current=display.getMode();
             int id=0, fastest=0; float best=0;
-            if (frames>1) for (android.view.Display.Mode mode:display.getSupportedModes()) {
+            // gport: display_match_fps=1 (default) also picks a mode without frame generation: the
+            // slowest refresh that is a whole multiple of the frame rate cap (60 Hz for a 60 or 30
+            // cap), so a 120 Hz panel does not refresh twice per game frame (display and compositor
+            // power). Uncapped or no such mode: the fastest. Before, only frame generation chose.
+            boolean match=frames>1 || !"0".equals(Gow3Settings.read(configIni(), "display_match_fps"));
+            float matched=Float.MAX_VALUE;
+            if (match) for (android.view.Display.Mode mode:display.getSupportedModes()) {
                 if (mode.getPhysicalWidth()!=current.getPhysicalWidth() || mode.getPhysicalHeight()!=current.getPhysicalHeight()) continue;
-                if (Math.abs(mode.getRefreshRate()-target)<1) id=mode.getModeId();
-                if (mode.getRefreshRate()>best) { best=mode.getRefreshRate(); fastest=mode.getModeId(); }
+                float rate=mode.getRefreshRate();
+                if (frames>1) {
+                    if (Math.abs(rate-target)<1) id=mode.getModeId();
+                } else if (target<1000 && rate>=target-1) {
+                    float ratio=rate/target;
+                    if (Math.abs(ratio-Math.round(ratio))<0.02f && rate<matched) { matched=rate; id=mode.getModeId(); }
+                }
+                if (rate>best) { best=rate; fastest=mode.getModeId(); }
             }
             if (id==0) id=fastest;
+            android.util.Log.i("gow3", "display mode "+id+" for a "+target+" FPS target (match "+match+")");
             WindowManager.LayoutParams attrs=getWindow().getAttributes();
             if (attrs.preferredDisplayModeId!=id) { attrs.preferredDisplayModeId=id; getWindow().setAttributes(attrs); }
         });
