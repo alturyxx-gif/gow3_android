@@ -100,6 +100,12 @@ fi
 if [[ -f $out/gpu/CMakeCache.txt ]] && ! grep -qF -- "$cpu_flags" "$out/gpu/CMakeCache.txt"; then
     rm -f "$out/gpu/CMakeCache.txt"
 fi
+# -O3 as upstream shadPS4's Release builds (CMake's RelWithDebInfo is -O2), with the debug info kept
+# for crash backtraces.
+gpu_opt="-O3 -g -DNDEBUG"
+if [[ -f $out/gpu/CMakeCache.txt ]] && ! grep -qF -- "CMAKE_CXX_FLAGS_RELWITHDEBINFO:STRING=$gpu_opt" "$out/gpu/CMakeCache.txt"; then
+    rm -f "$out/gpu/CMakeCache.txt"
+fi
 # The conda environment must not be in FIND_ROOT_PATH/PREFIX_PATH (its x86-64 libm/libatomic):
 # the header-only packages come through their *_DIR below.
 if [[ ! -f $out/gpu/CMakeCache.txt ]]; then
@@ -107,6 +113,7 @@ if [[ ! -f $out/gpu/CMakeCache.txt ]]; then
         -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSPARTAN_PGO=${SPARTAN_PGO:-off} -DSPARTAN_LTO="$lto" \
         -DSPARTAN_ARM=ON \
         "-DCMAKE_C_FLAGS=$cpu_flags" "-DCMAKE_CXX_FLAGS=$cpu_flags" \
+        "-DCMAKE_C_FLAGS_RELWITHDEBINFO=$gpu_opt" "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=$gpu_opt" \
         "-DCMAKE_FIND_ROOT_PATH=$prefix" -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
         -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH \
         -DCMAKE_PREFIX_PATH="$prefix" \
