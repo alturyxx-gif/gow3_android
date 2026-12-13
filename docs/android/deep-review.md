@@ -1,4 +1,4 @@
-# S25 Ultra deep performance review (v9)
+# S25 Ultra deep performance review (v9, v10)
 
 Branch `claude/s25-deep-review`, built on v8 (`claude/eloquent-ptolemy-8w5nhj` at 8f36b559). Each
 change is its own commit, so any one can be reverted on its own.
@@ -81,6 +81,51 @@ These are what's needed to explain the 2.3 ms GPU idle gap (see below).
 - Fast cores fix: inherited affinity masks are compared core by core (the Bionic `cpu_set_t` bug from
   the v8 run). Still off by default.
 
+## Second pass (v10)
+
+### 6. PS4 floating-point mode for the game's threads (on)
+`cpu/guest_cpu_fex.cpp`. The PS4 runs game threads with flush-to-zero and denormals-are-zero set
+(MXCSR 0x9FC0). The x86-64 build sets that on every game thread (`runtime_orbis_fpu`, with a note
+that physics can drift without it), but that code only runs on x86 hosts: under FEX every thread
+started at FEX's default 0x1F80, and the game never loads MXCSR itself. Now each guest thread starts
+with 0x9FC0, and FPCR.FZ is set on its host thread (FEX takes DAZ from the guest state on every
+entry, but FTZ only from the host register). Neither the old v4 build nor v1–v9 had this, and the
+game ran, so it is a switch: Settings → Performance → **PS4 floating-point mode**. Turn it off if
+physics or animation look different.
+
+### 7. Screen refresh follows the frame rate cap (on)
+`GameActivity.pickRefreshRate`. The display mode was only chosen when frame generation was on, and
+this build no longer has frame generation, so a 60 FPS cap left the 120 Hz panel refreshing twice per
+game frame. Now the slowest refresh that is a whole multiple of the cap is used (60 Hz for 30 or 60,
+120 for 120, the fastest when uncapped). Settings → Performance → **Match screen refresh to the frame
+rate cap**. The trade-off: when the game drops below 60, a 60 Hz panel holds a frame for two refreshes
+(33 ms) where 120 Hz could show it after 25 ms. Turn it off if that judder bothers you.
+
+### 8. Faster GPU memory tracking switch (off)
+`page_manager.cpp`. On Android the engine watches the game's writes to GPU-cached memory with
+`mprotect` and SIGSEGV. Each protection change takes the whole process's memory-map lock for
+writing, and each fault is a signal through FEX. The engine already had a userfaultfd version
+(write-protect bits changed under the read lock, faults served by one thread) behind
+`SPARTAN_UFFD=1`. It's now a switch, **Faster GPU memory tracking (experimental)**, and it first checks
+that the kernel can write-protect a page of shared memory (what the guest memory is), falling back to
+signals if not. Before, a kernel that accepted the API but not shared memory would have left writes
+untracked (stale textures). The profiling run's "write faults/s" in the frame stats line says whether
+this matters for this game.
+
+### Checked and fine
+- Environment lookups in per-draw code: all cached in statics.
+- The app shows frames with `ASurfaceControl` buffers (zero copy, scaled by the display hardware).
+- AHB release fences are imported as semaphores (no CPU wait per frame).
+- Pad input: a `stat` every 4 ms, the file is read only when it changed. Performance overlay: once a
+  second.
+- Frame limiter: sleeps, no busy wait.
+
+### Still open
+- The alias copy (C above): the Srgb and Unorm requests are Vulkan-compatible, so the texture cache's
+  "use a view" branch should have taken them. Something else (block size, size or pool-reuse branch in
+  `ResolveOverlap`) makes a second image. `SPARTAN_PERF_DIAG` logs the images created most often, so
+  the profiling run should show which.
+
 ## Findings not changed tonight (need on-device data or are risky blind)
 
 ### A. The GPU idle gap (2.3 ms per frame, 2 gaps)
@@ -137,16 +182,18 @@ The SPIR-V cache doesn't depend on the driver, but the new driver pipeline cache
 switching Turnip versions, the first run rebuilds it (the log says "saved for another GPU driver:
 starting over"). That's expected.
 
-## Settings to check after installing v9
+## Settings to check after installing v10
 - **Frames queued**: set it back to **1** if it's still 2 from the earlier test (2 didn't help and
   adds a frame of input lag).
 - **GPU profiling**: off for normal play.
 
-## Test plan for v9
+## Test plan for v10
 1. **Load time**: start the game twice. On the second start, compare the time to get in-game, and
    send the log: I'm looking for "Driver pipeline cache: … MB loaded" and the "Pipeline warm-up" and
    "Pipeline build time" lines.
 2. **Same spot, 1080p/120, profiling off**: FPS against the 78 baseline.
 3. **Profiling run** (as before, about a minute): the new stall breakdown tells us which of A(1) or
    A(2) is behind the idle gap.
-4. Optional: the experimental CPU code cache switch, two starts in a row, same checks as step 1.
+4. Optional, one at a time: the experimental CPU code cache switch (two starts in a row, same checks
+   as step 1) and the faster GPU memory tracking switch (look for texture problems; the log says
+   "memory tracking with userfaultfd" or why it fell back).
