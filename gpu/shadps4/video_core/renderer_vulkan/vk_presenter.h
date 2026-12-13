@@ -43,6 +43,14 @@ struct Frame {
     /// spartanport: frame generation's frame, shown before this one (Present), or null.
     Frame* generated = nullptr;
     bool is_generated = false; ///< spartanport: a frame generation frame (screenshots say so)
+    /// spartanport (direct_present): the display buffer the post-process pass drew into, or -1
+    /// (then `image` holds the frame); the buffer set it belongs to; and what that pass read, to
+    /// draw the frame into `image` after all when it must be shown again (PrepareLastFrame).
+    s32 direct_index = -1;
+    u32 direct_generation = 0;
+    vk::ImageView direct_input{};
+    vk::Extent2D direct_input_size{};
+    HostPasses::PostProcessingPass::Settings direct_pp{};
 };
 
 enum SchedulerType {

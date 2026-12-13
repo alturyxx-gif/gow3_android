@@ -20,6 +20,8 @@
 
 #ifdef __ANDROID__
 #include <deque>
+#include <mutex>
+#include <optional>
 #include <vector>
 #include "spartanport_present_client.h"
 #include "common/types.h"
@@ -54,6 +56,12 @@ public:
     bool AcquireNextImage();
     /// Hands the current buffer to the app.
     bool Present();
+    /// spartanport (direct_present): a free buffer the display is already done with, without
+    /// waiting and without selecting it (another thread presents); nullopt when there is none
+    /// right now or the present thread holds the buffers (the caller takes the regular path).
+    std::optional<u32> TryAcquireReadyImage();
+    vk::Image ImageAt(u32 index) const { return buffers[index].image; }
+    vk::ImageView ViewAt(u32 index) const { return buffers[index].view; }
 
     u32 CurrentIndex() const { return image_index; }
     void SelectImage(u32 index) { image_index = index; }
@@ -129,6 +137,9 @@ private:
     std::vector<vk::Semaphore> image_acquired;
     std::vector<vk::Semaphore> present_ready;
     std::deque<u32> free_queue; ///< buffers the game may render into, in release order
+    /// spartanport: the present thread (AcquireNextImage, Present) and the GPU command thread
+    /// (TryAcquireReadyImage) both take buffers: free_queue, the socket and the release fences.
+    std::mutex acquire_mutex;
     u32 width = 0;
     u32 height = 0;
     u32 image_count = 3;

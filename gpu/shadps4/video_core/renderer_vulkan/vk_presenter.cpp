@@ -51,6 +51,11 @@
 
 namespace Vulkan {
 
+namespace {
+bool AhbOwnershipEnabled(); // defined further down (the AHB present path)
+}
+
+
 bool CanBlitToSwapchain(const vk::PhysicalDevice physical_device, vk::Format format) {
     const vk::FormatProperties props{physical_device.getFormatProperties(format)};
     return static_cast<bool>(props.optimalTilingFeatures & vk::FormatFeatureFlagBits::eBlitDst);
@@ -476,6 +481,34 @@ Frame* Presenter::PrepareLastFrame() {
         .layerCount = VK_REMAINING_ARRAY_LAYERS,
     };
 
+    // spartanport (direct_present): the frame went straight into a display buffer that the app
+    // has now: drawn again into its own image (from the same input, unchanged while the game is
+    // paused) so it can be shown again, then the regular path.
+    if (frame->direct_index >= 0) {
+        const vk::ImageMemoryBarrier2 to_target{
+            .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+            .srcAccessMask = vk::AccessFlagBits2::eMemoryRead,
+            .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+            .oldLayout = vk::ImageLayout::eUndefined,
+            .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+            .image = frame->image,
+            .subresourceRange{frame_subresources},
+        };
+        cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+            .imageMemoryBarrierCount = 1,
+            .pImageMemoryBarriers = &to_target,
+        });
+        pp_pass.Render(cmdbuf, frame->direct_input, frame->direct_input_size, *frame,
+                       frame->direct_pp); // leaves it General
+        frame->direct_index = -1;
+        frame->ready_semaphore = scheduler.GetWorkSemaphore()->Handle();
+        frame->ready_tick = scheduler.CurrentTick();
+        SubmitInfo direct_info{};
+        scheduler.Flush(direct_info);
+        return frame;
+    }
+
     const auto pre_barrier =
         vk::ImageMemoryBarrier2{.srcStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
                                 .srcAccessMask = vk::AccessFlagBits2::eColorAttachmentRead,
@@ -684,6 +717,49 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     // spartanport: black bars around a cutscene when the render resolution is not 16:9 (movie_bars.h).
     pp_settings.picture = MovieBars::Cutscenes().Bars(image_size.width, image_size.height,
                                                       MovieBars::NowMs());
+    frame->direct_index = -1;
+#ifdef __ANDROID__
+    // spartanport (direct_present): the post-process pass draws straight into a free display
+    // buffer, so the present thread hands it over without copying the frame into one (~0.37 ms at
+    // 1080p on the Adreno 830). Only with a buffer the display is already done with, so nothing
+    // here waits for the screen (else the regular path), and only 1:1 (no bars to clear).
+    std::optional<u32> direct;
+    if (SpartanSettings::Get().direct_present.load(std::memory_order_relaxed) && !generated_image &&
+        !frame_dump && swapchain.IsPresentable() && frame->width == swapchain.GetExtent().width &&
+        frame->height == swapchain.GetExtent().height) {
+        direct = swapchain.TryAcquireReadyImage();
+    }
+    if (direct) {
+        const auto families = AhbOwnershipEnabled()
+                                  ? swapchain.AcquireQueues()
+                                  : std::pair<u32, u32>{VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED};
+        const vk::ImageMemoryBarrier2 take{
+            .srcStageMask = vk::PipelineStageFlagBits2::eTopOfPipe,
+            .srcAccessMask = vk::AccessFlagBits2::eNone,
+            .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+            .oldLayout = swapchain.AcquireLayout(),
+            .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+            .srcQueueFamilyIndex = families.first,
+            .dstQueueFamilyIndex = families.second,
+            .image = swapchain.ImageAt(*direct),
+            .subresourceRange = frame_subresources,
+        };
+        cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+            .imageMemoryBarrierCount = 1,
+            .pImageMemoryBarriers = &take,
+        });
+        Frame target = *frame;
+        target.image = swapchain.ImageAt(*direct);
+        target.image_view = swapchain.ViewAt(*direct);
+        pp_pass.Render(cmdbuf, image_view, image_size, target, pp_settings); // leaves it General
+        frame->direct_index = s32(*direct);
+        frame->direct_generation = swapchain.Generation();
+        frame->direct_input = image_view;
+        frame->direct_input_size = image_size;
+        frame->direct_pp = pp_settings;
+    } else
+#endif
     pp_pass.Render(cmdbuf, image_view, image_size, *frame, pp_settings);
     if (generated_image) {
         // The same passes over the generated frame, into a frame of its own.
@@ -1039,8 +1115,21 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
     }
 
+#ifdef __ANDROID__
+    // spartanport (direct_present): the frame is already in a display buffer (PrepareFrame).
+    const bool direct = !is_reusing_frame && frame->direct_index >= 0;
+    if (direct && frame->direct_generation != swapchain.Generation()) {
+        frame->direct_index = -1; // its buffer set was replaced: nothing to show
+        free_frame();
+        return;
+    }
+#else
+    constexpr bool direct = false;
+#endif
     const auto acquire_start = profile ? Clock::now() : Clock::time_point{};
-    if (!swapchain.AcquireNextImage()) {
+    if (direct) {
+        swapchain.SelectImage(u32(frame->direct_index));
+    } else if (!swapchain.AcquireNextImage()) {
         if (!window.IsMinimized() && window.GetWidth() > 0 && window.GetHeight() > 0) {
             swapchain.Recreate(window.GetWidth(), window.GetHeight());
         }
@@ -1087,6 +1176,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         };
         const auto acquire_families = AhbOwnershipEnabled() ? swapchain.AcquireQueues() : NoTransfer;
         const auto release_families = AhbOwnershipEnabled() ? swapchain.ReleaseQueues() : NoTransfer;
+        if (!direct) {
         const std::array pre_barriers{
             // gport: on Android the image comes back from the app's compositor: it left it in
             // PresentLayout() and owns it in the FOREIGN queue family. A VkSwapchainKHR hands out
@@ -1207,6 +1297,55 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
             cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
                                    vk::PipelineStageFlagBits::eAllCommands,
                                    vk::DependencyFlagBits::eByRegion, {}, {}, hand_over);
+        }
+        } else {
+        // spartanport (direct_present): the post-process pass left the buffer General with the
+        // frame in it; only the overlay and the hand-over to the app remain.
+        SpartanOverlay::PollInput();
+        if (SpartanOverlay::Visible()) {
+            const vk::ImageMemoryBarrier to_overlay{
+                .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,
+                .dstAccessMask = vk::AccessFlagBits::eColorAttachmentRead |
+                                 vk::AccessFlagBits::eColorAttachmentWrite,
+                .oldLayout = swapchain.PresentLayout(),
+                .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .image = swapchain_image,
+                .subresourceRange = color_range,
+            };
+            cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                                   vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                                   vk::DependencyFlagBits::eByRegion, {}, {}, to_overlay);
+            SpartanOverlay::Render(cmdbuf, swapchain.ImageView(), extent);
+            const vk::ImageMemoryBarrier to_present{
+                .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,
+                .dstAccessMask = vk::AccessFlagBits::eNone,
+                .oldLayout = vk::ImageLayout::eColorAttachmentOptimal,
+                .newLayout = swapchain.PresentLayout(),
+                .srcQueueFamilyIndex = release_families.first,
+                .dstQueueFamilyIndex = release_families.second,
+                .image = swapchain_image,
+                .subresourceRange = color_range,
+            };
+            cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                                   vk::PipelineStageFlagBits::eBottomOfPipe,
+                                   vk::DependencyFlagBits::eByRegion, {}, {}, to_present);
+        } else if (release_families.first != release_families.second) {
+            const vk::ImageMemoryBarrier hand_over{
+                .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,
+                .dstAccessMask = vk::AccessFlagBits::eNone,
+                .oldLayout = swapchain.PresentLayout(),
+                .newLayout = swapchain.PresentLayout(),
+                .srcQueueFamilyIndex = release_families.first,
+                .dstQueueFamilyIndex = release_families.second,
+                .image = swapchain_image,
+                .subresourceRange = color_range,
+            };
+            cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eAllCommands,
+                                   vk::PipelineStageFlagBits::eAllCommands,
+                                   vk::DependencyFlagBits::eByRegion, {}, {}, hand_over);
+        }
         }
     }
     if (EmulatorSettings.IsVkHostMarkersEnabled()) {
@@ -1340,6 +1479,7 @@ Frame* Presenter::GetRenderFrame() {
             continue;
         }
     }
+    frame->direct_index = -1; // spartanport (direct_present): set again by PrepareFrame when used
 
     if (profile) {
         const auto now = Clock::now();

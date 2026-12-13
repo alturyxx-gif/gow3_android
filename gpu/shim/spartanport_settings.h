@@ -155,6 +155,9 @@ struct Values {
     /// render target instead of copying it into the render target every frame
     /// (TextureCache::SynchronizeAlias). Live.
     std::atomic<bool> alias_collapse{false};
+    /// spartanport (Android): the post-process pass draws straight into a free display buffer
+    /// instead of the frame image that is then copied into one (vk_presenter.cpp). Live.
+    std::atomic<bool> direct_present{false};
     /// The game's depth of field (spartanport_depth_of_field.h); off keeps the whole picture sharp. Live.
     std::atomic<bool> depth_of_field{true};
     /// Set by the presenter: sharpening ran on the last frame (it needs FSR 1 when the game's

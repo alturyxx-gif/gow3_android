@@ -275,6 +275,15 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_alias_collapse,
         ),
         LaunchParam(
+            key = "direct_present", labelRes = R.string.param_direct_present, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_direct_present,
+        ),
+        LaunchParam(
             key = "jit_disk_cache", labelRes = R.string.param_jit_disk_cache, category = LaunchCategory.PERFORMANCE,
             options = listOf(
                 LaunchOption("0", R.string.param_option_off),
