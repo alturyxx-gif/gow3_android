@@ -209,6 +209,13 @@ static void *fast_cores_thread(void *arg) {
         puts("Fast cores: no faster cores found on this device: off");
         return NULL;
     }
+    /* Every core the process may use: threads that inherit the fast-only mask (a thread a pinned
+     * one creates, such as the game's worker threads) get it back. */
+    cpu_set_t all;
+    if (sched_getaffinity(0, sizeof(all), &all) != 0) {
+        CPU_ZERO(&all);
+        for (int c = 0; c < MAX_CPUS; ++c) CPU_SET(c, &all);
+    }
     int pinned[64], pinned_count = 0;
     for (;;) {
         DIR *dir = opendir("/proc/self/task");
@@ -222,6 +229,16 @@ static void *fast_cores_thread(void *arg) {
             int cpu;
             char name[20];
             if (!read_stat(tid, &ticks, &cpu, name, sizeof(name))) continue;
+            int wanted = 0;
+            for (size_t i = 0; i < sizeof(fast_threads) / sizeof(*fast_threads); ++i)
+                wanted |= !strcmp(name, fast_threads[i]);
+            if (!wanted) {
+                cpu_set_t current;
+                if (sched_getaffinity(tid, sizeof(current), &current) == 0 && CPU_EQUAL(&current, &fast) &&
+                    sched_setaffinity(tid, sizeof(all), &all) == 0)
+                    printf("Fast cores: %s (tid %d) inherited the fast cores: back on all of them\n", name, tid);
+                continue;
+            }
             for (size_t i = 0; i < sizeof(fast_threads) / sizeof(*fast_threads); ++i) {
                 if (strcmp(name, fast_threads[i])) continue;
                 if (sched_setaffinity(tid, sizeof(fast), &fast) == 0)
@@ -232,7 +249,8 @@ static void *fast_cores_thread(void *arg) {
             }
         }
         if (dir) closedir(dir);
-        sleep(1);
+        const struct timespec pause = {0, 200000000L}; /* new threads lose the inherited mask fast */
+        nanosleep(&pause, NULL);
     }
     return NULL;
 }
