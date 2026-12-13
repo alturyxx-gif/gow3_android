@@ -11,6 +11,7 @@
 #include "sdl_window.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/renderdoc.h"
+#include "video_core/renderer_vulkan/vk_spartan_diag.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "spartanport_overlay.h"
@@ -663,8 +664,18 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         fsr_settings.use_rcas &&
         SpartanGraphics::FsrPassRuns(fsr_settings.enable, true, int(image_size.width), int(image_size.height),
                                   int(frame->width), int(frame->height));
+    // spartanport (SPARTAN_GPU_PROFILE): the display passes get labels of their own; their time
+    // went to the frame's last game pass before.
+    auto* const display_profiler = GpuProfiler::Get();
+    const bool label_display = display_profiler && display_profiler->Records(&draw_scheduler);
+    if (label_display) {
+        display_profiler->Mark(0xD15F5A11ull, [] { return std::string{"display: FSR/RCAS pass"}; });
+    }
     image_view = fsr_pass.Render(cmdbuf, image_view, image_size, {frame->width, frame->height},
                                  fsr_settings, frame->is_hdr);
+    if (label_display) {
+        display_profiler->Mark(0xD15F99ull, [] { return std::string{"display: post-process pass"}; });
+    }
 
     // Vulkan has no sRGB variant of the 10-bit format, so an A2R10G10B10Srgb buffer reaches
     // the post process pass still sRGB encoded and has to be decoded there instead.
@@ -819,6 +830,69 @@ namespace {
 // families (VK_QUEUE_FAMILY_FOREIGN_EXT). SPARTAN_AHB_OWNERSHIP=0 keeps the layout transitions but
 // leaves both queue families IGNORED, as a VkSwapchainKHR does: a GPU fault that goes away with it
 // points at the ownership transfer rather than at the game.
+// spartanport (SPARTAN_GPU_PROFILE): GPU time of the present queue's work per frame (the copy into
+// the display buffer and the overlay), which the GPU profiler does not see: two timestamps per
+// frame in a ring of 16, read 16 frames later without waiting.
+namespace {
+struct PresentTimer {
+    vk::Device device;
+    vk::QueryPool pool;
+    double period_ns = 1.0;
+    u32 next = 0;
+    std::array<bool, 16> written{};
+};
+PresentTimer* GetPresentTimer(const Instance& instance) {
+    static PresentTimer* timer = [&]() -> PresentTimer* {
+        if (!SpartanDiag::Enabled()) {
+            return nullptr;
+        }
+        auto* t = new PresentTimer;
+        t->device = instance.GetDevice();
+        t->period_ns = instance.GetPhysicalDevice().getProperties().limits.timestampPeriod;
+        const vk::QueryPoolCreateInfo info{.queryType = vk::QueryType::eTimestamp, .queryCount = 32};
+        auto [result, pool] = t->device.createQueryPool(info);
+        if (result != vk::Result::eSuccess) {
+            delete t;
+            return nullptr;
+        }
+        t->pool = pool;
+        t->device.resetQueryPool(t->pool, 0, 32);
+        return t;
+    }();
+    return timer;
+}
+int PresentTimerBegin(const Instance& instance, vk::CommandBuffer cmdbuf) {
+    auto* t = GetPresentTimer(instance);
+    if (!t) {
+        return -1;
+    }
+    const u32 slot = t->next++ % 16;
+    if (t->written[slot]) {
+        std::array<u64, 2> stamps{};
+        const auto result = t->device.getQueryPoolResults(t->pool, slot * 2, 2, sizeof(stamps),
+                                                          stamps.data(), sizeof(u64),
+                                                          vk::QueryResultFlagBits::e64);
+        if (result == vk::Result::eNotReady) {
+            return -1; // still in flight: no timestamps this frame
+        }
+        if (result == vk::Result::eSuccess && stamps[1] >= stamps[0]) {
+            SpartanDiag::NotePresentGpu(double(stamps[1] - stamps[0]) * t->period_ns / 1e6);
+        }
+        t->device.resetQueryPool(t->pool, slot * 2, 2);
+    }
+    t->written[slot] = true;
+    cmdbuf.writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands, t->pool, slot * 2);
+    return int(slot);
+}
+void PresentTimerEnd(const Instance& instance, vk::CommandBuffer cmdbuf, int slot) {
+    if (slot < 0) {
+        return;
+    }
+    cmdbuf.writeTimestamp2(vk::PipelineStageFlagBits2::eAllCommands,
+                           GetPresentTimer(instance)->pool, u32(slot) * 2 + 1);
+}
+} // namespace
+
 bool AhbOwnershipEnabled() {
     static const bool enabled = [] {
         const char* value = std::getenv("SPARTAN_AHB_OWNERSHIP");
@@ -993,6 +1067,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     const vk::Image swapchain_image = swapchain.Image();
     auto& scheduler = present_scheduler;
     const auto cmdbuf = scheduler.CommandBuffer();
+    const int present_timer_slot = PresentTimerBegin(instance, cmdbuf);
 
     if (EmulatorSettings.IsVkHostMarkersEnabled()) {
         cmdbuf.beginDebugUtilsLabelEXT(vk::DebugUtilsLabelEXT{
@@ -1137,6 +1212,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     if (EmulatorSettings.IsVkHostMarkersEnabled()) {
         cmdbuf.endDebugUtilsLabelEXT();
     }
+    PresentTimerEnd(instance, cmdbuf, present_timer_slot);
 
     // Flush vulkan commands.
 

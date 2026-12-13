@@ -730,6 +730,11 @@ public:
         return render_state;
     }
 
+    /// spartanport: a render pass is open (diagnostics: what ends one).
+    [[nodiscard]] bool IsRendering() const {
+        return is_rendering;
+    }
+
     /// Returns the current pipeline dynamic state tracking.
     DynamicState& GetDynamicState() {
         return dynamic_state;

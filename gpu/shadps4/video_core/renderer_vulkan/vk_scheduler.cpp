@@ -12,6 +12,7 @@
 #include <functional>
 
 #include "spartanport_copy.h"
+#include "video_core/renderer_vulkan/vk_spartan_diag.h"
 #include "video_core/renderer_vulkan/vk_gpu_profiler.h"
 #include "spartanport_toggles.h"
 #include "video_core/renderer_vulkan/vk_wait_diagnostics.h"
@@ -136,6 +137,7 @@ void Scheduler::BeginRendering(const RenderState& new_state) {
     EndRendering();
     is_rendering = true;
     render_state = new_state;
+    SpartanDiag::NoteRenderPassBegin();
     // 配对护栏：只有确实要录制开始命令才递增；同 state 续接在上面的提前返回里已排除。
     render_pass_pairing.OnBegin();
     const auto producer = ObserveProducer("BeginRendering");

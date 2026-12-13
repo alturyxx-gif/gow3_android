@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <xxhash.h>
+#include "video_core/renderer_vulkan/vk_spartan_diag.h"
 #include "video_core/amdgpu/liverpool.h"
 
 #include "spartanport_toggles.h"
@@ -555,6 +556,9 @@ bool TextureCache::CommitAliasWriter(AliasState& state) {
 
 void TextureCache::CopyAlias(ImageId src_id, ImageId dst_id, const Extent3D& extent) {
     Image& dst = slot_images[dst_id];
+    Vulkan::SpartanDiag::NoteAliasCopy(dst.info.guest_address,
+                                       u32(slot_images[src_id].info.pixel_format),
+                                       u32(dst.info.pixel_format), extent.width, extent.height);
     runtime.CopyAliasImage(&slot_images[src_id], &dst, {extent.width, extent.height, extent.depth});
     dst.flags |= ImageFlagBits::GpuModified;
     dst.flags &= ~ImageFlagBits::Dirty;
@@ -1302,6 +1306,7 @@ ImageView& TextureCache::FindTexture(ImageId image_id, const ImageDesc& desc, Vi
 
 ImageView& TextureCache::FindRenderTarget(ImageId image_id, const ImageDesc& desc) {
     Image& image = slot_images[image_id];
+    Vulkan::SpartanDiag::NoteImageWrite(image.info.guest_address);
     image.flags |= ImageFlagBits::GpuModified;
     if (readback_linear_images && (!image.info.props.is_tiled || image.info.size.width <= 8)) {
         std::unique_lock lk{download_images_mutex};
@@ -1453,6 +1458,7 @@ void TextureCache::RefreshImage(Image& image) {
     }
 
     runtime.UploadImage(&image, buffer, image_copies);
+    Vulkan::SpartanDiag::NoteImageWrite(image.info.guest_address);
 }
 
 vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sampler,

@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <xxhash.h>
+#include "video_core/renderer_vulkan/vk_spartan_diag.h"
 #include "video_core/renderer_vulkan/ui_composition.h"
 #include "spartanport_depth_of_field.h"
 #include "spartanport_settings.h"
@@ -1535,6 +1536,28 @@ void DumpComputeShaderOnce(const Shader::Info& cs, const AmdGpu::ComputeProgram&
 }
 } // namespace
 
+// spartanport (SPARTAN_GPU_PROFILE): what a dispatch reads and writes, for vk_spartan_diag.h.
+static void NoteDispatchDiag(const Shader::Info& cs, bool ended_pass, bool barrier) {
+    VAddr read_image = 0, written_image = 0;
+    u32 rw = 0, rh = 0, ww = 0, wh = 0;
+    for (const auto& resource : cs.images) {
+        const auto image = resource.GetSharp(cs);
+        const VAddr address = u64(image.base_address) << 8;
+        if (resource.is_written) {
+            written_image = address, ww = u32(image.width) + 1, wh = u32(image.height) + 1;
+        } else {
+            read_image = address, rw = u32(image.width) + 1, rh = u32(image.height) + 1;
+        }
+    }
+    SpartanDiag::NoteDispatch(cs.pgm_hash, ended_pass, barrier, read_image, written_image, rw, rh,
+                              ww, wh, u32(cs.images.size()));
+    for (const auto& resource : cs.images) {
+        if (resource.is_written) {
+            SpartanDiag::NoteImageWrite(u64(resource.GetSharp(cs).base_address) << 8);
+        }
+    }
+}
+
 void Rasterizer::DispatchRecord(const ComputePipeline* pipeline, const DrawPredication& pred) {
     FrameCapture::Poll();
     gbuffer_draw = false;
@@ -1567,11 +1590,16 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline, const DrawPredi
         return;
     }
 
+    const bool dispatch_barrier = needs_barrier;
     if (needs_barrier) {
         runtime.FlushBarriers();
     }
 
+    const bool ended_pass = scheduler.IsRendering();
     scheduler.EndRendering();
+    if (SpartanDiag::Enabled()) {
+        NoteDispatchDiag(cs, ended_pass, dispatch_barrier);
+    }
     mark();
     pipeline->BindResources(set_writes, push_data);
 
@@ -3955,6 +3983,7 @@ void Rasterizer::NoteFrameStart() {
     if (auto* profiler = GpuProfiler::Get()) {
         profiler->BeginFrame();
     }
+    SpartanDiag::FrameTick();
     const u64 frame = SpartanStats::gpu_frames.fetch_add(1, std::memory_order_relaxed) + 1;
     // SPARTAN_BUFFER_STATS=1: how many earlier frames the GPU has not finished when the GPU thread
     // starts a frame — the lag that decides whether guest memory can be read in place.
