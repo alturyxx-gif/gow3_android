@@ -111,13 +111,23 @@ public:
         const u32 slot = reason < NumReasons ? reason : ReasonRasterizer;
         ++drains_by_reason[slot];
         const u64 start = Common::FencedRDTSC();
-        for (u32 spins = 0; consumed.load(std::memory_order_acquire) != head; ++spins) {
-            if (spins < 4096) {
-                COMMON_CPU_RELAX();
-            } else {
-                std::this_thread::yield();
-            }
+        // spartanport: a short spin, then sleep until stage B moves on. It used to yield in a loop
+        // for as long as the drain lasted: at the end of each submission that was most of the GPU
+        // command thread's CPU time (55% of its samples on the S25 Ultra, on a fast core), for the
+        // same wait.
+        for (u32 spins = 0; spins < 4096 && consumed.load(std::memory_order_acquire) != head;
+             ++spins) {
+            COMMON_CPU_RELAX();
         }
+        while (true) {
+            drain_waiting.store(true, std::memory_order_seq_cst);
+            const u64 seen = consumed.load(std::memory_order_seq_cst);
+            if (seen == head) {
+                break;
+            }
+            consumed.wait(seen, std::memory_order_seq_cst);
+        }
+        drain_waiting.store(false, std::memory_order_relaxed);
         const u64 waited = Common::FencedRDTSC() - start;
         drain_cycles += waited;
         cycles_by_reason[slot] += waited;
@@ -197,6 +207,7 @@ private:
             if (header->size == 0) {
                 at += Capacity - at % Capacity;
                 consumed.store(at, std::memory_order_release);
+                WakeDrain();
                 continue;
             }
             const u64 start = Common::FencedRDTSC();
@@ -204,6 +215,7 @@ private:
             busy_cycles.fetch_add(Common::FencedRDTSC() - start, std::memory_order_relaxed);
             at += header->size;
             consumed.store(at, std::memory_order_release);
+            WakeDrain();
         }
     }
 
@@ -215,6 +227,14 @@ private:
     u32 pending_size = 0;
     alignas(64) std::atomic<u64> published{0};
     alignas(64) std::atomic<u64> consumed{0};
+    /// spartanport: stage A sleeps in Drain (consumed.wait); stage B wakes it only then.
+    std::atomic<bool> drain_waiting{false};
+    void WakeDrain() noexcept {
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        if (drain_waiting.load(std::memory_order_relaxed)) {
+            consumed.notify_all();
+        }
+    }
     alignas(64) std::atomic<u32> wake{0};
     std::atomic<bool> sleeping{false};
     std::atomic<u32> stage_b_tid{0};
