@@ -560,6 +560,10 @@ private:
     template <typename Func>
     void ForEachAlias(const Image& image, Func&& func);
     void SynchronizeAlias(ImageId image_id);
+    /// spartanport: whether an integer storage image can be retired into the colour image it is
+    /// copied into every frame (SpartanSettings::alias_collapse).
+    [[nodiscard]] bool CanCollapseAlias(const Image& source, const Image& colour) const;
+    u64 alias_collapses = 0;
     [[nodiscard]] bool CommitAliasWriter(AliasState& state);
     void CopyAlias(ImageId src_id, ImageId dst_id, const Extent3D& extent);
     void InvalidateAlias(Image& image);

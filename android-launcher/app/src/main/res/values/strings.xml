@@ -48,6 +48,7 @@
     <string name="param_guest_ftz">PS4 floating-point mode</string>
     <string name="param_uffd_tracking">Faster GPU memory tracking (experimental)</string>
     <string name="param_cpu_light_probes">CPU light probes (experimental)</string>
+    <string name="param_alias_collapse">Merge the copied frame image (experimental)</string>
     <string name="param_jit_disk_cache">Save translated CPU code (experimental)</string>
     <string name="param_gpu_profile">GPU profiling</string>
     <string name="param_sharpen">Sharpening</string>
@@ -167,6 +168,7 @@
     <string name="param_desc_guest_ftz">Runs the game\'s math with the PS4\'s settings for very small numbers (flushed to zero), as the PC version does. Turn it off if physics or animation look wrong after this update.</string>
     <string name="param_desc_uffd_tracking">Notices the game\'s writes to graphics memory with the kernel\'s userfaultfd instead of signals, which avoids locking the whole address space on every change. Untested on phones: turn it off if textures look wrong or flicker.</string>
     <string name="param_desc_cpu_light_probes">Computes the game\'s small lighting probes on the CPU instead of about 14 GPU jobs and readbacks per frame (about 1 ms of GPU time at 1080p). Also in the in-game menu, where it switches live: compare the lighting and FPS on and off.</string>
+    <string name="param_desc_alias_collapse">Stops a full-screen copy the game\'s frame data goes through every frame (about 0.3 ms of GPU time at 1080p) by keeping one image instead of two. Also in the in-game menu, where it switches live: watch for wrong or flickering images.</string>
     <string name="param_desc_jit_disk_cache">Keeps the game\'s x86 code, once translated for this phone\'s CPU, on disk for the next start, so loading and the first minutes of a level stutter less. New and untested on phones: turn it off if the game crashes or behaves oddly.</string>
     <string name="param_desc_fast_cores">Runs the game\'s main thread and the GPU command thread on the phone\'s fastest cores. Each frame passes through them in turn, so this can keep the GPU from waiting. Uses more power.</string>
     <string name="param_desc_gpu_profile">Writes how long the GPU spends on each rendering pass, and how busy each thread is, to the game log every 5 seconds, for finding what to optimize. The game runs slower while it is on; send the log export afterwards.</string>

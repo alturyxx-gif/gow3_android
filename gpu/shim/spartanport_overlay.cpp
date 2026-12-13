@@ -537,11 +537,14 @@ void ImageTab() {
         ImGui::EndDisabled();
         ImGui::EndTable();
     }
-    Separator("Lighting");
-    if (BeginRows("##lighting")) {
+    Separator("Experimental");
+    if (BeginRows("##experimental")) {
         CheckRow("CPU light probes (experimental)", s.cpu_light_probes,
                  "Computes the game's small lighting probes on the CPU instead of ~14 GPU jobs and "
                  "readbacks per frame. Live: compare the lighting and FPS on and off.");
+        CheckRow("Merge the copied frame image (experimental)", s.alias_collapse,
+                 "Stops a full-screen copy the game's frame data went through every frame by "
+                 "keeping one image instead of two. Live: watch for wrong or flickering images.");
         ImGui::EndTable();
     }
     Separator("Upscaling (applied on restart)");
