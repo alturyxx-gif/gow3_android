@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <unordered_map>
 #include <unordered_set>
 #include <xxhash.h>
 #include "video_core/renderer_vulkan/ui_composition.h"
@@ -1471,17 +1472,24 @@ void DumpComputeShaderOnce(const Shader::Info& cs, const AmdGpu::ComputeProgram&
     if (!enabled) {
         return;
     }
+    // The first 4 dispatches of each shader: the code once, the small buffers' contents each
+    // time (a copy shader's rectangle changes per dispatch).
     static std::mutex mutex;
-    static std::unordered_set<u64> seen;
+    static std::unordered_map<u64, u32> seen;
+    u32 count;
     {
         std::scoped_lock lock{mutex};
-        if (seen.size() >= 64 || !seen.insert(cs.pgm_hash).second) {
+        if (seen.size() >= 64 && !seen.contains(cs.pgm_hash)) {
+            return;
+        }
+        count = seen[cs.pgm_hash]++;
+        if (count >= 4) {
             return;
         }
     }
     const auto params = AmdGpu::GetParams(program);
     std::string out = fmt::format(
-        "Shader dump: cs {:016x}: {}x{}x{} groups of {}x{}x{} threads, {} dwords\n", cs.pgm_hash,
+        "Shader dump: cs {:016x} #{}: {}x{}x{} groups of {}x{}x{} threads, {} dwords\n", cs.pgm_hash, count,
         program.dim_x, program.dim_y, program.dim_z, program.num_thread_x.full,
         program.num_thread_y.full, program.num_thread_z.full, params.code.size());
     out += "  user data:";
@@ -1497,6 +1505,17 @@ void DumpComputeShaderOnce(const Shader::Info& cs, const AmdGpu::ComputeProgram&
         out += fmt::format("  buffer {:#x} size {} stride {} dfmt {} {}\n", u64(buffer.base_address),
                            buffer.GetSize(), buffer.GetStride(), u32(buffer.GetDataFmt()),
                            resource.is_written ? "written" : "read");
+        if (!resource.is_written && buffer.base_address && buffer.GetSize() <= 256) {
+            std::array<u32, 64> words{};
+            Core::Memory::Instance()->CopySparseMemory(u64(buffer.base_address),
+                                                       reinterpret_cast<u8*>(words.data()),
+                                                       buffer.GetSize() & ~3u);
+            out += "    contents:";
+            for (u32 i = 0; i < buffer.GetSize() / 4; ++i) {
+                out += fmt::format(" {:08x}", words[i]);
+            }
+            out += "\n";
+        }
     }
     for (const auto& resource : cs.images) {
         const auto image = resource.GetSharp(cs);
@@ -1505,7 +1524,7 @@ void DumpComputeShaderOnce(const Shader::Info& cs, const AmdGpu::ComputeProgram&
                            u32(image.GetNumberFmt()), resource.is_written ? "written" : "read",
                            resource.is_depth ? " depth" : "");
     }
-    for (size_t i = 0; i < params.code.size(); i += 8) {
+    for (size_t i = 0; count == 0 && i < params.code.size(); i += 8) {
         out += fmt::format("  code {:04x}:", i * 4);
         for (size_t j = i; j < std::min(i + 8, params.code.size()); ++j) {
             out += fmt::format(" {:08x}", params.code[j]);
