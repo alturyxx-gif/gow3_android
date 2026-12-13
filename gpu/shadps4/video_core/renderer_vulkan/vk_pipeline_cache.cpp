@@ -30,6 +30,7 @@
 #include "video_core/renderer_vulkan/vk_depth_stencil_state.h"
 #include "video_core/renderer_vulkan/motion_history.h"
 #include "video_core/renderer_vulkan/vk_draw_prep.h"
+#include "video_core/renderer_vulkan/vk_driver_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_lighting_test.h"
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
@@ -392,7 +393,18 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
         .dref_broadcast = LightingTest::Current().dref,
     };
 
-    auto [cache_result, cache] = instance.GetDevice().createPipelineCacheUnique({});
+    // spartanport: the driver's compiled pipelines from the last run (vk_driver_pipeline_cache.h).
+    const std::vector<u8> driver_data = DriverPipelineCache::Load(instance);
+    auto [cache_result, cache] = instance.GetDevice().createPipelineCacheUnique(
+        vk::PipelineCacheCreateInfo{.initialDataSize = driver_data.size(),
+                                    .pInitialData = driver_data.data()});
+    if (cache_result != vk::Result::eSuccess && !driver_data.empty()) {
+        std::printf("Driver pipeline cache: rejected by the driver (%s): starting over\n",
+                    vk::to_string(cache_result).c_str());
+        auto retry = instance.GetDevice().createPipelineCacheUnique({});
+        cache_result = retry.result;
+        cache = std::move(retry.value);
+    }
     ASSERT_MSG(cache_result == vk::Result::eSuccess, "Failed to create pipeline cache: {}",
                vk::to_string(cache_result));
     pipeline_cache = std::move(cache);
@@ -417,6 +429,13 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
         LOG_INFO(Render_Vulkan, "spartanport: async graphics compilation ready ({} capture, {} compile workers)",
                  capture_count, count);
     }
+    if (DriverPipelineCache::Enabled()) {
+        std::vector<vk::PipelineCache> caches{*pipeline_cache};
+        for (const auto& worker_cache : worker_pipeline_caches) {
+            caches.push_back(*worker_cache);
+        }
+        driver_cache_saver = std::make_unique<DriverPipelineCache::Saver>(instance, std::move(caches));
+    }
 }
 
 PipelineCache::~PipelineCache() {
@@ -424,6 +443,9 @@ PipelineCache::~PipelineCache() {
     StopDiskPrefetch();
     StopBinaryConversion();
     FinishCompilations();
+    if (driver_cache_saver) {
+        driver_cache_saver->Stop(); // its last save, before the caches go
+    }
 }
 
 // spartanport: shader/pipeline compile time on the GPU thread, reported by SPARTAN_FRAME_STATS.

@@ -10,6 +10,7 @@
 #include "common/assert.h"
 #include "shader_recompiler/backend/spirv/emit_spirv_discard_frag.h"
 #include "shader_recompiler/backend/spirv/emit_spirv_quad_rect.h"
+#include "video_core/renderer_vulkan/vk_driver_pipeline_cache.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/renderer_vulkan/vk_blend_rewrite.h"
 #include "video_core/renderer_vulkan/vk_graphics_pipeline.h"
@@ -458,6 +459,7 @@ GraphicsPipeline::GraphicsPipeline(
     }
     g_spartanport_pipeline_total_ns += NsSince(started);
     ++g_spartanport_pipelines_built;
+    DriverPipelineCache::NoteBuilt();
 }
 
 GraphicsPipeline::~GraphicsPipeline() = default;
