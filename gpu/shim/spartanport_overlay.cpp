@@ -542,9 +542,6 @@ void ImageTab() {
         CheckRow("CPU light probes (experimental)", s.cpu_light_probes,
                  "Computes the game's small lighting probes on the CPU instead of ~14 GPU jobs and "
                  "readbacks per frame. Live: compare the lighting and FPS on and off.");
-        CheckRow("Merge the copied frame image (experimental)", s.alias_collapse,
-                 "Stops a full-screen copy the game's frame data went through every frame by "
-                 "keeping one image instead of two. Live: watch for wrong or flickering images.");
         CheckRow("Draw straight to the screen buffer (experimental)", s.direct_present,
                  "The last pass of each frame draws into the buffer the screen shows instead of "
                  "into a copy that is then copied there. Live: watch for stutter or black frames.");

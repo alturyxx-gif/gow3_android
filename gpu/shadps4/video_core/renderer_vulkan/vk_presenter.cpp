@@ -484,23 +484,64 @@ Frame* Presenter::PrepareLastFrame() {
     // spartanport (direct_present): the frame went straight into a display buffer that the app
     // has now: drawn again into its own image (from the same input, unchanged while the game is
     // paused) so it can be shown again, then the regular path.
-    if (frame->direct_index >= 0) {
-        const vk::ImageMemoryBarrier2 to_target{
+    if (frame->direct_index >= 0 && frame->direct_copy_source) {
+        // Copied, not post-processed: copied again (the game's image is still in TransferSrc,
+        // unchanged while the game is paused).
+        const vk::ImageMemoryBarrier2 to_copy{
             .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
             .srcAccessMask = vk::AccessFlagBits2::eMemoryRead,
-            .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-            .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+            .dstStageMask = vk::PipelineStageFlagBits2::eTransfer,
+            .dstAccessMask = vk::AccessFlagBits2::eTransferWrite,
             .oldLayout = vk::ImageLayout::eUndefined,
-            .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+            .newLayout = vk::ImageLayout::eTransferDstOptimal,
             .image = frame->image,
             .subresourceRange{frame_subresources},
         };
         cmdbuf.pipelineBarrier2(vk::DependencyInfo{
             .imageMemoryBarrierCount = 1,
-            .pImageMemoryBarriers = &to_target,
+            .pImageMemoryBarriers = &to_copy,
         });
-        pp_pass.Render(cmdbuf, frame->direct_input, frame->direct_input_size, *frame,
-                       frame->direct_pp); // leaves it General
+        const vk::ImageCopy region{
+            .srcSubresource{.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
+            .dstSubresource{.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
+            .extent = {frame->width, frame->height, 1},
+        };
+        cmdbuf.copyImage(frame->direct_copy_source, vk::ImageLayout::eTransferSrcOptimal,
+                         frame->image, vk::ImageLayout::eTransferDstOptimal, region);
+        const vk::ImageMemoryBarrier2 to_general{
+            .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
+            .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+            .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+            .dstAccessMask = vk::AccessFlagBits2::eMemoryRead,
+            .oldLayout = vk::ImageLayout::eTransferDstOptimal,
+            .newLayout = vk::ImageLayout::eGeneral,
+            .image = frame->image,
+            .subresourceRange{frame_subresources},
+        };
+        cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+            .imageMemoryBarrierCount = 1,
+            .pImageMemoryBarriers = &to_general,
+        });
+    }
+    if (frame->direct_index >= 0) {
+        if (!frame->direct_copy_source) {
+            const vk::ImageMemoryBarrier2 to_target{
+                .srcStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                .srcAccessMask = vk::AccessFlagBits2::eMemoryRead,
+                .dstStageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                .dstAccessMask = vk::AccessFlagBits2::eColorAttachmentWrite,
+                .oldLayout = vk::ImageLayout::eUndefined,
+                .newLayout = vk::ImageLayout::eColorAttachmentOptimal,
+                .image = frame->image,
+                .subresourceRange{frame_subresources},
+            };
+            cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+                .imageMemoryBarrierCount = 1,
+                .pImageMemoryBarriers = &to_target,
+            });
+            pp_pass.Render(cmdbuf, frame->direct_input, frame->direct_input_size, *frame,
+                           frame->direct_pp); // leaves it General
+        }
         frame->direct_index = -1;
         frame->ready_semaphore = scheduler.GetWorkSemaphore()->Handle();
         frame->ready_tick = scheduler.CurrentTick();
@@ -642,6 +683,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 
     vk::ImageView image_view{};
     vk::Extent2D image_size{};
+    VideoCore::Image* display_image = nullptr; ///< spartanport: the game's frame (not upscaled)
     if (upscaled) {
         const auto device = instance.GetDevice();
         image_view = Check(device.createImageView({
@@ -667,6 +709,7 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
         cmdbuf.pipelineBarrier2({.imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &to_read});
     } else {
         auto& image = texture_cache.GetImage(image_id);
+        display_image = &image;
         if (frame_dump) {
             runtime.Transit(&image, vk::ImageLayout::eTransferSrcOptimal,
                             vk::PipelineStageFlagBits2::eTransfer, vk::AccessFlagBits2::eTransferRead);
@@ -704,8 +747,10 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     if (label_display) {
         display_profiler->Mark(0xD15F5A11ull, [] { return std::string{"display: FSR/RCAS pass"}; });
     }
+    const vk::ImageView game_view = image_view;
     image_view = fsr_pass.Render(cmdbuf, image_view, image_size, {frame->width, frame->height},
                                  fsr_settings, frame->is_hdr);
+    const bool fsr_ran = image_view != game_view;
     if (label_display) {
         display_profiler->Mark(0xD15F99ull, [] { return std::string{"display: post-process pass"}; });
     }
@@ -745,16 +790,69 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
             .image = swapchain.ImageAt(*direct),
             .subresourceRange = frame_subresources,
         };
+        // spartanport: the post-process pass changes nothing at unit gamma, SDR, without bars or
+        // FSR/RCAS (it decodes the sRGB view and encodes it again): the frame's bytes are then
+        // copied as they are, cheaper than a full-screen fragment pass. RGBA only (a BGRA frame
+        // would swap channels); alpha differs from the pass's 1.0, but the app's layer is opaque.
+        const auto rgba8 = [](vk::Format format) {
+            return format == vk::Format::eR8G8B8A8Srgb || format == vk::Format::eR8G8B8A8Unorm;
+        };
+        const bool copy_frame =
+            display_image && !fsr_ran && pp_settings.gamma == 1.0f && !pp_settings.hdr &&
+            !pp_settings.srgb_input && pp_settings.picture.x0 == 0.0f &&
+            pp_settings.picture.y0 == 0.0f && pp_settings.picture.x1 == 1.0f &&
+            pp_settings.picture.y1 == 1.0f && rgba8(view_info.format) &&
+            rgba8(display_image->info.pixel_format) && display_image->info.num_samples == 1 &&
+            image_size.width == frame->width && image_size.height == frame->height &&
+            view_info.mapping.r == vk::ComponentSwizzle::eIdentity &&
+            view_info.mapping.g == vk::ComponentSwizzle::eIdentity &&
+            view_info.mapping.b == vk::ComponentSwizzle::eIdentity;
+        vk::ImageMemoryBarrier2 take_target = take;
+        if (copy_frame) {
+            take_target.dstStageMask = vk::PipelineStageFlagBits2::eTransfer;
+            take_target.dstAccessMask = vk::AccessFlagBits2::eTransferWrite;
+            take_target.newLayout = vk::ImageLayout::eTransferDstOptimal;
+        }
         cmdbuf.pipelineBarrier2(vk::DependencyInfo{
             .imageMemoryBarrierCount = 1,
-            .pImageMemoryBarriers = &take,
+            .pImageMemoryBarriers = &take_target,
         });
-        Frame target = *frame;
-        target.image = swapchain.ImageAt(*direct);
-        target.image_view = swapchain.ViewAt(*direct);
-        pp_pass.Render(cmdbuf, image_view, image_size, target, pp_settings); // leaves it General
+        if (copy_frame) {
+            runtime.Transit(display_image, vk::ImageLayout::eTransferSrcOptimal,
+                            vk::PipelineStageFlagBits2::eTransfer,
+                            vk::AccessFlagBits2::eTransferRead);
+            runtime.FlushBarriers();
+            const vk::ImageCopy region{
+                .srcSubresource{.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
+                .dstSubresource{.aspectMask = vk::ImageAspectFlagBits::eColor, .layerCount = 1},
+                .extent = {frame->width, frame->height, 1},
+            };
+            cmdbuf.copyImage(display_image->GetImage(), vk::ImageLayout::eTransferSrcOptimal,
+                             swapchain.ImageAt(*direct), vk::ImageLayout::eTransferDstOptimal,
+                             region);
+            const vk::ImageMemoryBarrier2 copied{
+                .srcStageMask = vk::PipelineStageFlagBits2::eTransfer,
+                .srcAccessMask = vk::AccessFlagBits2::eTransferWrite,
+                .dstStageMask = vk::PipelineStageFlagBits2::eAllCommands,
+                .dstAccessMask = vk::AccessFlagBits2::eMemoryRead,
+                .oldLayout = vk::ImageLayout::eTransferDstOptimal,
+                .newLayout = swapchain.PresentLayout(),
+                .image = swapchain.ImageAt(*direct),
+                .subresourceRange = frame_subresources,
+            };
+            cmdbuf.pipelineBarrier2(vk::DependencyInfo{
+                .imageMemoryBarrierCount = 1,
+                .pImageMemoryBarriers = &copied,
+            });
+        } else {
+            Frame target = *frame;
+            target.image = swapchain.ImageAt(*direct);
+            target.image_view = swapchain.ViewAt(*direct);
+            pp_pass.Render(cmdbuf, image_view, image_size, target, pp_settings); // leaves it General
+        }
         frame->direct_index = s32(*direct);
         frame->direct_generation = swapchain.Generation();
+        frame->direct_copy_source = copy_frame ? display_image->GetImage() : vk::Image{};
         frame->direct_input = image_view;
         frame->direct_input_size = image_size;
         frame->direct_pp = pp_settings;

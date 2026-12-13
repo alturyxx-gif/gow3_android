@@ -51,6 +51,8 @@ struct Frame {
     vk::ImageView direct_input{};
     vk::Extent2D direct_input_size{};
     HostPasses::PostProcessingPass::Settings direct_pp{};
+    /// The game's image when the frame was copied, not post-processed (left in TransferSrc).
+    vk::Image direct_copy_source{};
 };
 
 enum SchedulerType {

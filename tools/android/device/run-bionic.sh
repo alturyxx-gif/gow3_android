@@ -119,6 +119,8 @@ fi
 # write-protection (gpu/shadps4/video_core/page_manager.cpp) instead of mprotect and SIGSEGV.
 # Experimental: falls back to signals if the kernel refuses userfaultfd.
 [ "$(setting uffd_tracking)" = 1 ] && export SPARTAN_UFFD=1
+# prep_workers (gow3.ini): draw preparation threads (vk_draw_prep.cpp); auto (unset) = half the cores.
+case "$(setting prep_workers)" in 1|2|3) export SPARTAN_PREP_WORKERS="$(setting prep_workers)" ;; esac
 # jit_disk_cache (gow3.ini): 1 keeps FEX's translated blocks of the game's code in
 # $HOME/.cache/fex-emu/DiskCache for the next start (blocks found by a hash of their x86 bytes,
 # so a patch or update misses instead of running stale code). Experimental, off by default.
