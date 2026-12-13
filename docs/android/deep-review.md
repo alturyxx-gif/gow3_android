@@ -1,4 +1,4 @@
-# S25 Ultra deep performance review (v9, v10)
+# S25 Ultra deep performance review (v9–v11)
 
 Branch `claude/s25-deep-review`, built on v8 (`claude/eloquent-ptolemy-8w5nhj` at 8f36b559). Each
 change is its own commit, so any one can be reverted on its own.
@@ -126,6 +126,36 @@ this matters for this game.
   `ResolveOverlap`) makes a second image. `SPARTAN_PERF_DIAG` logs the images created most often, so
   the profiling run should show which.
 
+## Third pass (v11)
+
+### Fixes to this branch's own changes
+- **Driver pipeline cache rewrote the whole file every start.** Cache hits count as built pipelines, so
+  after the warm-up it saved an identical file (tens of MB) each session. It now skips the write when
+  the merged data is the same size as what was loaded or last saved.
+- **Refresh matching could pick a 30 Hz mode** for a 30 FPS cap if the panel lists one, which would
+  also slow the touch controls and menus. It now never goes below 60 Hz.
+
+### Checked and fine
+- Command recording uses in-place chunks (no allocation per command); descriptors are pushed
+  (`vkCmdPushDescriptorSetKHR`) with their data copied into the same chunks.
+- Read-only buffers up to the stream threshold go through a device-local stream buffer filled by copy
+  threads, so render passes are not broken for uploads.
+- Robust buffer/image access stays on: the game relies on out-of-bounds reads returning zero, as on
+  GCN hardware.
+- Guest code only runs on the game's own threads (thread entry, module init, exit handlers), so the
+  PS4 floating-point mode does not reach the engine's shader compiler or GPU threads.
+- Three present buffers between the engine and the app.
+
+### Found, not changed
+- **An extra full-screen pass per frame on the present path.** The game's image goes through the
+  post-process pass (gamma/HDR) into an intermediate frame image, which is then copied into the
+  display buffer. Writing the post-process straight into the display buffer would save a full-screen
+  write and read per frame (an estimated 0.2–0.4 ms of GPU at 1080p, and bandwidth). The frame queue
+  between the GPU thread and the present thread is built around that intermediate image, so this is
+  a restructuring, best done with a phone to test on.
+- `SPARTAN_BUFFER_STATS` would add useful data to profiling runs, but its counters are unlocked maps
+  that more than one thread may update: not turned on with GPU profiling.
+
 ## Findings not changed tonight (need on-device data or are risky blind)
 
 ### A. The GPU idle gap (2.3 ms per frame, 2 gaps)
@@ -182,12 +212,12 @@ The SPIR-V cache doesn't depend on the driver, but the new driver pipeline cache
 switching Turnip versions, the first run rebuilds it (the log says "saved for another GPU driver:
 starting over"). That's expected.
 
-## Settings to check after installing v10
+## Settings to check after installing v11
 - **Frames queued**: set it back to **1** if it's still 2 from the earlier test (2 didn't help and
   adds a frame of input lag).
 - **GPU profiling**: off for normal play.
 
-## Test plan for v10
+## Test plan for v11
 1. **Load time**: start the game twice. On the second start, compare the time to get in-game, and
    send the log: I'm looking for "Driver pipeline cache: … MB loaded" and the "Pipeline warm-up" and
    "Pipeline build time" lines.
