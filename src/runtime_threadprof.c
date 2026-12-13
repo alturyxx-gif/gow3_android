@@ -2,11 +2,13 @@
  * SPARTAN_GPU_PROFILE=1: run-bionic.sh's GPU profiling switch turns both on). Every 100 ms it notes
  * the core each thread of this process last ran on; every 5 s it prints the busiest threads: their
  * CPU use (100% = one core fully busy) and the cores they ran on. At start it prints every core's
- * maximum clock, which tells the fast cores from the others. Linux/Android only; reads /proc. */
+ * maximum clock, which tells the fast cores from the others. Also SPARTAN_FAST_CORES (below).
+ * Linux/Android only; reads /proc. */
 #define _GNU_SOURCE
 #if defined(__linux__)
 #include <dirent.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -172,7 +174,81 @@ static void *profile_thread(void *arg) {
     return NULL;
 }
 
+/* gport: SPARTAN_FAST_CORES=1 (Settings > Performance > Fast cores for the render chain): the
+ * threads each frame passes through one after the other - the game's main thread and the GPU
+ * command thread - run on the fastest cores (the highest cpuinfo_max_freq: the S25 Ultra's two
+ * 4.47 GHz cores). The scheduler places threads by how busy they are, and these are only half
+ * busy, so it kept them on the slower cores and the chain, not any one thread, set the pace. */
+static const char *const fast_threads[] = {"main", "shadPS4:GpuComm"};
+
+static int fastest_cores(cpu_set_t *set) {
+    long max_khz[MAX_CPUS] = {0}, best = 0;
+    for (int c = 0; c < MAX_CPUS; ++c) {
+        char path[96];
+        snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        if (fscanf(f, "%ld", &max_khz[c]) != 1) max_khz[c] = 0;
+        fclose(f);
+        if (max_khz[c] > best) best = max_khz[c];
+    }
+    CPU_ZERO(set);
+    int count = 0, slower = 0;
+    for (int c = 0; c < MAX_CPUS; ++c) {
+        if (best && max_khz[c] == best) { CPU_SET(c, set); ++count; }
+        else if (max_khz[c]) ++slower;
+    }
+    return count && slower ? count : 0; /* all cores alike (or unknown): nothing to gain */
+}
+
+static void *fast_cores_thread(void *arg) {
+    (void)arg;
+    pthread_setname_np(pthread_self(), "gport:fastcores");
+    cpu_set_t fast;
+    if (!fastest_cores(&fast)) {
+        puts("Fast cores: no faster cores found on this device: off");
+        return NULL;
+    }
+    int pinned[64], pinned_count = 0;
+    for (;;) {
+        DIR *dir = opendir("/proc/self/task");
+        for (struct dirent *e; dir && (e = readdir(dir));) {
+            const int tid = atoi(e->d_name);
+            if (tid <= 0) continue;
+            int done = 0;
+            for (int i = 0; i < pinned_count; ++i) done |= pinned[i] == tid;
+            if (done) continue;
+            unsigned long long ticks;
+            int cpu;
+            char name[20];
+            if (!read_stat(tid, &ticks, &cpu, name, sizeof(name))) continue;
+            for (size_t i = 0; i < sizeof(fast_threads) / sizeof(*fast_threads); ++i) {
+                if (strcmp(name, fast_threads[i])) continue;
+                if (sched_setaffinity(tid, sizeof(fast), &fast) == 0)
+                    printf("Fast cores: %s (tid %d) runs on the %d fastest cores\n", name, tid, CPU_COUNT(&fast));
+                else
+                    printf("Fast cores: cannot move %s (tid %d)\n", name, tid);
+                if (pinned_count < 64) pinned[pinned_count++] = tid;
+            }
+        }
+        if (dir) closedir(dir);
+        sleep(1);
+    }
+    return NULL;
+}
+
 /* Started before main(), only when asked for: costs nothing otherwise. */
+__attribute__((constructor)) static void start_fast_cores(void) {
+    const char *fast = getenv("SPARTAN_FAST_CORES");
+    if (!fast || fast[0] != '1') return;
+    pthread_t id;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_create(&id, &attr, fast_cores_thread, NULL);
+    pthread_attr_destroy(&attr);
+}
+
 __attribute__((constructor)) static void start_thread_profile(void) {
     const char *thread = getenv("SPARTAN_THREAD_PROFILE"), *gpu = getenv("SPARTAN_GPU_PROFILE");
     if (!(thread && thread[0] == '1') && !(gpu && gpu[0] == '1')) return;

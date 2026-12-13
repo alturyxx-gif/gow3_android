@@ -63,6 +63,9 @@ grep -q '^stale_readback=' "$SPARTAN_CONFIG" 2>/dev/null || printf 'stale_readba
 # take them, so the game runs slower while it is on): per-pass costs in the log every 5 s, and each
 # thread's CPU use and cores (src/runtime_threadprof.c).
 [ "$(setting gpu_profile)" = 1 ] && export SPARTAN_GPU_PROFILE=1
+# fast_cores=1: the game's main thread and the GPU command thread run on the fastest cores
+# (src/runtime_threadprof.c): each frame passes through them in turn.
+[ "$(setting fast_cores)" = 1 ] && export SPARTAN_FAST_CORES=1
 
 # ---- GPU driver (gow3.ini gpu_driver): the phone's own, or an adrenotools-style package the app
 # installed under files/drivers/<name>/ (DriverManager). Empty / auto / a vanished id: automatic.

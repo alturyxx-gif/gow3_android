@@ -225,6 +225,15 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_ahb_early_export,
         ),
         LaunchParam(
+            key = "fast_cores", labelRes = R.string.param_fast_cores, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_fast_cores,
+        ),
+        LaunchParam(
             key = "gpu_profile", labelRes = R.string.param_gpu_profile, category = LaunchCategory.PERFORMANCE,
             options = listOf(
                 LaunchOption("0", R.string.param_option_off),
