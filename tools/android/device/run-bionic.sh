@@ -49,17 +49,19 @@ export SPARTAN_FULLSCREEN=1
 # VSync (vsync=1): the app shows every frame for at least one refresh, in order; 0: the newest frame
 # wins. The app reads the choice from the HELLO message (gow3_present_proto.h).
 if [ "$(setting vsync)" = 1 ]; then export SPARTAN_VSYNC=1; else export SPARTAN_VSYNC=0; fi
-# ahb_early_export=1 (experimental): hand each frame over with a pending GPU fence instead of waiting
-# for the GPU to finish it (src: vk_presenter.cpp AhbEarlyExport). Faster; turn it off if the game
-# loses the GPU (exit 23, "device lost") with it on.
-[ "$(setting ahb_early_export)" = 1 ] && export SPARTAN_AHB_EARLY_EXPORT=1
+# ahb_early_export (on unless set to 0): hand each frame over with a pending GPU fence instead of
+# waiting for the GPU to finish it (vk_presenter.cpp AhbEarlyExport): the present thread no longer
+# stalls a whole frame on the GPU. Stable on Turnip on the S25 Ultra; set it to 0 if the game loses
+# the GPU (exit 23, "device lost") with a driver that cannot take it.
+[ "$(setting ahb_early_export)" != 0 ] && export SPARTAN_AHB_EARLY_EXPORT=1
 # Deferred GPU readbacks are on unless the player turned them off: the engine's ARM default is off
 # (device loss on a tablet with stock drivers), which halved the frame rate on the S25 Ultra, where
 # the Android line always shipped them on. A settings file that never chose gets the key written.
 grep -q '^deferred_readback=' "$SPARTAN_CONFIG" 2>/dev/null || printf 'deferred_readback=1\n' >> "$SPARTAN_CONFIG"
 grep -q '^stale_readback=' "$SPARTAN_CONFIG" 2>/dev/null || printf 'stale_readback=1\n' >> "$SPARTAN_CONFIG"
 # gpu_profile=1: the engine's GPU profiler (timestamps around every pass; it ends render passes to
-# take them, so the game runs slower while it is on): per-pass costs in the log every 5 s.
+# take them, so the game runs slower while it is on): per-pass costs in the log every 5 s, and each
+# thread's CPU use and cores (src/runtime_threadprof.c).
 [ "$(setting gpu_profile)" = 1 ] && export SPARTAN_GPU_PROFILE=1
 
 # ---- GPU driver (gow3.ini gpu_driver): the phone's own, or an adrenotools-style package the app

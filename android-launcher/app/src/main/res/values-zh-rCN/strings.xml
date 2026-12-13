@@ -41,7 +41,7 @@
     <string name="param_vsync">垂直同步</string>
     <string name="param_frames_queued">排队帧数</string>
     <string name="param_fex_tso">严格 x86 内存顺序</string>
-    <string name="param_ahb_early_export">提前交帧（实验）</string>
+    <string name="param_ahb_early_export">提前交帧</string>
     <string name="param_gpu_profile">GPU 性能分析</string>
     <string name="param_sharpen">锐化</string>
     <string name="param_sharpness">锐化强度</string>
