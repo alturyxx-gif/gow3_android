@@ -1,0 +1,103 @@
+{
+ "schema_version": 1,
+ "profile": "release-bionic-3.0",
+ "application_id": "com.gow3.android.bionic",
+ "java_package": "com.gow3.android.game",
+ "target_sdk": 28,
+ "abi": "arm64-v8a",
+ "files_dir": "/data/user/0/{application_id}/files",
+ "runtime_root": "gow3port",
+ "port_root": "gow3port",
+ "port_arch_root": "gow3port/bionic",
+ "home_root": "home",
+ "top_level_roots": [
+  "gow3port",
+  "home"
+ ],
+ "required_directories": [
+  "home/gow3port"
+ ],
+ "loader": "gow3port/bionic/bin/spartanport-probe",
+ "loader_strategy": "android-bionic-linker64",
+ "entrypoints": [
+  {
+   "path": "gow3port/bionic/bin/spartanport-probe",
+   "owner": "run-bionic.sh",
+   "kind": "arm64-elf",
+   "launch_via_loader": false,
+   "args": [
+    "--vulkan-only",
+    "--cpu-only"
+   ]
+  },
+  {
+   "path": "gow3port/bionic/bin/spartanport-python",
+   "owner": "run-bionic.sh",
+   "kind": "arm64-elf",
+   "launch_via_loader": false,
+   "args": [
+    "gow3port/run.py"
+   ]
+  },
+  {
+   "path": "gow3port/bionic/bin/kgsl-chip-id",
+   "owner": "run-bionic.sh",
+   "kind": "arm64-elf",
+   "launch_via_loader": false,
+   "args": []
+  },
+  {
+   "path": "gow3port/run-bionic.sh",
+   "owner": "java",
+   "kind": "shell",
+   "launch_via_loader": false,
+   "args": [
+    "game",
+    "vulkan"
+   ]
+  }
+ ],
+ "required_paths": [
+  {
+   "path": "gow3port/bionic/bin/spartanport-probe",
+   "type": "executable"
+  },
+  {
+   "path": "gow3port/bionic/bin/spartanport-python",
+   "type": "executable"
+  },
+  {
+   "path": "gow3port/bionic/bin/kgsl-chip-id",
+   "type": "executable"
+  },
+  {
+   "path": "gow3port/bionic/lib/libgportcpu.so",
+   "type": "shared-library"
+  },
+  {
+   "path": "gow3port/bionic/lib/libgportgpu.so",
+   "type": "shared-library"
+  },
+  {
+   "path": "gow3port/bionic/lib/libc++_shared.so",
+   "type": "shared-library"
+  },
+  {
+   "path": "gow3port/bionic/lib/libSDL3.so",
+   "type": "shared-library"
+  },
+  {
+   "path": "gow3port/python/lib/libpython3.14.so",
+   "type": "shared-library"
+  },
+  {
+   "path": "gow3port/run-bionic.sh",
+   "type": "executable"
+  },
+  {
+   "path": "gow3port/run.py",
+   "type": "file"
+  }
+ ],
+ "turnip_variants": []
+}

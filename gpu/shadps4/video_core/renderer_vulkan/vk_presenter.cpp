@@ -827,6 +827,22 @@ bool AhbOwnershipEnabled() {
     return enabled;
 }
 constexpr std::pair<u32, u32> NoTransfer{VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED};
+// gport: SPARTAN_AHB_EARLY_EXPORT=1 (gow3.ini ahb_early_export=1) hands the frame to the app as soon
+// as its submission is queued, with a sync file the app's compositor waits on, instead of waiting
+// for the GPU to finish it first. Vulkan allows exporting a SYNC_FD with its signal pending; the
+// Android line saw a device loss doing so on Adreno (possibly the vendor driver), hence opt-in.
+// It lets the present thread and the frame pool run ahead of the GPU instead of stalling every frame.
+bool AhbEarlyExport() {
+    static const bool enabled = [] {
+        const char* value = std::getenv("SPARTAN_AHB_EARLY_EXPORT");
+        const bool on = value && std::strcmp(value, "1") == 0;
+        if (on) {
+            LOG_INFO(Render_Vulkan, "gport: AHB present exports a pending fence (no GPU wait per frame)");
+        }
+        return on;
+    }();
+    return enabled;
+}
 } // namespace
 
 void Presenter::PresentLoadingFrame() {
@@ -1117,7 +1133,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     info.AddSignal(frame->present_done);
     const auto submit_start = profile ? Clock::now() : Clock::time_point{};
     scheduler.Flush(info);
-    if (swapchain.NeedsSubmittedBeforePresent()) {
+    if (swapchain.NeedsSubmittedBeforePresent() && !AhbEarlyExport()) {
         // gport: the AHB swapchain exports the present-ready semaphore as a sync file in
         // Present(); on Adreno an export while its signal is still pending lost the device, so the
         // submission (it signals present_done) is waited for here. A VkSwapchainKHR needs none of
