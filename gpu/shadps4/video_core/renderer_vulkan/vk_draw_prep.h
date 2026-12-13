@@ -121,7 +121,9 @@ public:
         std::vector<u32> commands;
         std::unique_ptr<PreparedDraw[]> draws;
         u32 num_draws{};
+        u32 draws_capacity{}; ///< spartanport: `draws` is kept when the submission is reused
         std::vector<std::unique_ptr<u32[]>> flat_chunks; ///< from the claiming worker
+        std::vector<u32> flat_chunk_words;               ///< size of each flat chunk
         u64 start_checksum{}, end_checksum{}; ///< set by the scanner
         AmdGpu::RegDelta delta;                ///< registers written, values at the end
         std::atomic<bool> scanned{false};

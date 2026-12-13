@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // spartanport: speculative draw preparation on worker threads (see vk_draw_prep.h).
 
+#include <mutex>
+#include <new>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -58,9 +60,61 @@ u32 DefaultWorkerCount() {
 
 /// Flattened user data of one submission: chunks never move, so the GPU thread can read a
 /// prepared draw's data while the worker keeps appending.
-struct FlatArena {
+/// spartanport: submissions and their flat chunks are recycled instead of freed. A submission and its
+/// arrays were allocated for every top-level command buffer (several per frame) and freed when it
+/// retired; on Android Scudo returned those pages to the system on every free (madvise: ~14% of
+/// the GPU command thread on the S25 Ultra).
+struct SubmissionPool {
     static constexpr size_t ChunkWords = 16 * 1024;
+    std::mutex mutex;
+    std::vector<DrawPreparation::Submission*> submissions;
+    std::vector<std::unique_ptr<u32[]>> chunks; ///< ChunkWords each
+
+    static SubmissionPool& Get() {
+        static auto* pool = new SubmissionPool; // outlives the threads that return to it
+        return *pool;
+    }
+    std::unique_ptr<u32[]> TakeChunk() {
+        {
+            std::scoped_lock lock{mutex};
+            if (!chunks.empty()) {
+                auto chunk = std::move(chunks.back());
+                chunks.pop_back();
+                return chunk;
+            }
+        }
+        return std::make_unique<u32[]>(ChunkWords);
+    }
+    DrawPreparation::Submission* Take() {
+        std::scoped_lock lock{mutex};
+        if (submissions.empty()) {
+            return nullptr;
+        }
+        auto* submission = submissions.back();
+        submissions.pop_back();
+        return submission;
+    }
+    void Return(DrawPreparation::Submission* submission) {
+        std::scoped_lock lock{mutex};
+        for (size_t i = 0; i < submission->flat_chunks.size(); ++i) {
+            if (submission->flat_chunk_words[i] == ChunkWords && chunks.size() < 512) {
+                chunks.push_back(std::move(submission->flat_chunks[i]));
+            }
+        }
+        submission->flat_chunks.clear();
+        submission->flat_chunk_words.clear();
+        if (submissions.size() < 16) {
+            submissions.push_back(submission);
+        } else {
+            delete submission;
+        }
+    }
+};
+
+struct FlatArena {
+    static constexpr size_t ChunkWords = SubmissionPool::ChunkWords;
     std::vector<std::unique_ptr<u32[]>> chunks;
+    std::vector<u32> chunk_words;
     size_t used = ChunkWords;
 
     const u32* Append(const std::vector<u32>& data) {
@@ -74,7 +128,9 @@ struct FlatArena {
         const size_t words = (count * sizeof(T) + sizeof(u32) - 1) / sizeof(u32);
         used = (used + 1) & ~size_t(1);
         if (chunks.empty() || words > ChunkWords - std::min(used, ChunkWords)) {
-            chunks.push_back(std::make_unique<u32[]>(std::max(ChunkWords, words)));
+            chunks.push_back(words <= ChunkWords ? SubmissionPool::Get().TakeChunk()
+                                                 : std::make_unique<u32[]>(words));
+            chunk_words.push_back(u32(std::max(ChunkWords, words)));
             used = 0;
         }
         u32* dst = chunks.back().get() + used;
@@ -226,12 +282,35 @@ std::shared_ptr<DrawPreparation::Submission> DrawPreparation::Build(
     if (!Enabled()) {
         return {};
     }
-    auto submission = std::make_shared<Submission>();
+    Submission* raw = SubmissionPool::Get().Take();
+    if (raw) {
+        raw->seq = 0;
+        raw->num_draws = 0;
+        raw->start_checksum = raw->end_checksum = 0;
+        raw->delta.reset = false;
+        raw->delta.blocks.clear();
+        raw->delta.words.clear();
+        raw->scanned.store(false, std::memory_order_relaxed);
+        raw->claimed.store(false, std::memory_order_relaxed);
+        raw->gpu_done.store(false, std::memory_order_relaxed);
+    } else {
+        raw = new Submission;
+    }
+    std::shared_ptr<Submission> submission(raw,
+                                           [](Submission* s) { SubmissionPool::Get().Return(s); });
     submission->commands.assign(commands.begin(), commands.end());
     ForEachPacket(submission->commands, [&](const AmdGpu::PM4Header* header) {
         submission->num_draws += IsDirectDraw(header->type3.opcode);
     });
-    submission->draws = std::make_unique<PreparedDraw[]>(submission->num_draws);
+    if (submission->num_draws > submission->draws_capacity) {
+        submission->draws = std::make_unique<PreparedDraw[]>(submission->num_draws);
+        submission->draws_capacity = submission->num_draws;
+    } else {
+        for (u32 i = 0; i < submission->num_draws; ++i) {
+            submission->draws[i].~PreparedDraw();
+            new (&submission->draws[i]) PreparedDraw{};
+        }
+    }
     return submission;
 }
 
@@ -479,6 +558,7 @@ void DrawPreparation::WorkerLoop(std::stop_token stop, u32 index) {
         });
         // The arena's chunks live as long as the submission.
         target->flat_chunks = std::move(arena.chunks);
+        target->flat_chunk_words = std::move(arena.chunk_words);
         position = target->seq + 1;
     }
 }
