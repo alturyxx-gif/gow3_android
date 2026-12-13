@@ -148,6 +148,9 @@ struct Values {
     std::atomic<bool> fsr1{false};
     std::atomic<bool> rcas{true};
     std::atomic<int> rcas_strength{75};
+    /// spartanport (Android): the ambient-cube light probes (compute shader dc647184f6178b9e, ~14 per
+    /// frame, each read back to the CPU) computed on the CPU instead (vk_light_probe_hle.h). Live.
+    std::atomic<bool> cpu_light_probes{false};
     /// The game's depth of field (spartanport_depth_of_field.h); off keeps the whole picture sharp. Live.
     std::atomic<bool> depth_of_field{true};
     /// Set by the presenter: sharpening ran on the last frame (it needs FSR 1 when the game's

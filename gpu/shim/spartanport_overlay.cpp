@@ -522,7 +522,6 @@ void ImageTab() {
         ImGui::EndTable();
     }
     const int iw = s.image_width, ih = s.image_height, ww = s.window_width, wh = s.window_height;
-#ifndef __ANDROID__ // gport: on Android sharpening (RCAS) is set in the app's settings
     const bool downscaling = iw > ww || ih > wh;
     const bool rcas_blocked = s.rcas && !s.rcas_applied;
     Separator("Sharpening");
@@ -538,7 +537,13 @@ void ImageTab() {
         ImGui::EndDisabled();
         ImGui::EndTable();
     }
-#endif
+    Separator("Lighting");
+    if (BeginRows("##lighting")) {
+        CheckRow("CPU light probes (experimental)", s.cpu_light_probes,
+                 "Computes the game's small lighting probes on the CPU instead of ~14 GPU jobs and "
+                 "readbacks per frame. Live: compare the lighting and FPS on and off.");
+        ImGui::EndTable();
+    }
     Separator("Upscaling (applied on restart)");
     if (BeginRows("##upscaling")) {
         // The launcher's choices and order (options.rs UPSCALERS, PRESETS); the same values as the

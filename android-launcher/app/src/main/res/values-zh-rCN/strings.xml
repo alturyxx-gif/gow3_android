@@ -46,6 +46,7 @@
     <string name="param_display_match_fps">屏幕刷新率匹配帧率上限</string>
     <string name="param_guest_ftz">PS4 浮点模式</string>
     <string name="param_uffd_tracking">更快的 GPU 内存跟踪（实验性）</string>
+    <string name="param_cpu_light_probes">CPU 光照探针（实验性）</string>
     <string name="param_jit_disk_cache">保存已翻译的 CPU 代码（实验性）</string>
     <string name="param_gpu_profile">GPU 性能分析</string>
     <string name="param_sharpen">锐化</string>
@@ -148,6 +149,7 @@
     <string name="param_desc_display_match_fps">让屏幕以适合帧率上限的最低刷新率运行（30 或 60 FPS 上限时为 60 Hz），而不是 120 Hz，以节省电量。如果游戏低于上限时画面不均匀，请关闭。</string>
     <string name="param_desc_guest_ftz">按 PS4 的方式处理极小数值（清零），与 PC 版一致。如果更新后物理或动画异常，请关闭。</string>
     <string name="param_desc_uffd_tracking">用内核的 userfaultfd 而不是信号来检测游戏对图形内存的写入，避免每次变更都锁住整个地址空间。尚未在手机上测试：如果纹理异常或闪烁，请关闭。</string>
+    <string name="param_desc_cpu_light_probes">在 CPU 上计算游戏的小型光照探针，代替每帧约 14 个 GPU 任务和回读（1080p 下约 1 毫秒 GPU 时间）。游戏内菜单中也可实时切换：开关对比光照和帧率。</string>
     <string name="param_desc_jit_disk_cache">将游戏已翻译为本机 CPU 指令的 x86 代码保存到磁盘，下次启动时直接使用，减少加载和关卡开头的卡顿。尚未在手机上测试：如果游戏崩溃或表现异常，请关闭。</string>
     <string name="param_desc_fast_cores">让游戏主线程和 GPU 命令线程运行在手机最快的核心上。每一帧依次经过它们，这可以减少 GPU 等待。耗电更多。</string>
     <string name="param_desc_gpu_profile">每 5 秒把 GPU 在每个渲染阶段的耗时写入游戏日志，用于查找优化点。开启时游戏会变慢；之后请导出日志。</string>

@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <xxhash.h>
+#include "video_core/renderer_vulkan/vk_light_probe_hle.h"
 #include "video_core/renderer_vulkan/vk_spartan_diag.h"
 #include "video_core/renderer_vulkan/ui_composition.h"
 #include "spartanport_depth_of_field.h"
@@ -1582,6 +1583,9 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline, const DrawPredi
         upscaler->OnDispatch(cs.pgm_hash);
     }
     DumpComputeShaderOnce(cs, cs_program);
+    if (LightProbeHLE(cs, cs_program, texture_cache)) {
+        return;
+    }
     if (ExecuteShaderHLE(cs, Regs(), cs_program, *this)) {
         return;
     }

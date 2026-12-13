@@ -33,6 +33,10 @@ struct CopyPair {
 struct DispatchStats {
     u64 dispatches = 0, ended_pass = 0, barrier = 0, after_same = 0;
 };
+/// Images each compute shader wrote (all time), to tell whether anything samples them later.
+struct WrittenImages {
+    std::unordered_map<VAddr, bool> images; ///< address -> sampled after a write
+};
 struct AliasKey {
     VAddr address;
     u32 src, dst, width, height;
@@ -50,6 +54,8 @@ struct State {
     std::unordered_map<VAddr, u64> writes;
     std::unordered_map<PairKey, CopyPair, PairHash> pairs;
     std::unordered_map<u64, DispatchStats> dispatches;
+    std::unordered_map<u64, WrittenImages> written_by;
+    std::unordered_map<VAddr, std::vector<u64>> writers; ///< image -> shaders that wrote it
     std::unordered_map<AliasKey, u64, AliasHash> aliases;
     u64 last_dispatch_hash = 0;
     u64 passes_at_last_dispatch = 0;
@@ -104,6 +110,12 @@ void NoteDispatch(u64 hash, bool ended_render_pass, bool barrier, VAddr read_ima
     s.last_dispatch_hash = hash;
     s.passes_at_last_dispatch = passes;
 
+    if (written_image) {
+        auto& images = s.written_by[hash].images;
+        if (images.size() < 256 && images.try_emplace(written_image, false).second) {
+            s.writers[written_image].push_back(hash);
+        }
+    }
     // Copy-shaped: one image read, one written, the same size.
     if (num_images != 2 || !read_image || !written_image || read_width != written_width ||
         read_height != written_height) {
@@ -134,6 +146,21 @@ void NoteAliasCopy(VAddr address, u32 src_format, u32 dst_format, u32 width, u32
     std::scoped_lock lock{s.mutex};
     ++s.aliases[{address, src_format, dst_format, width, height}];
     ++s.writes[address];
+}
+
+void NoteImageSampled(VAddr address) {
+    if (!Enabled() || !address) {
+        return;
+    }
+    auto& s = Get();
+    std::scoped_lock lock{s.mutex};
+    const auto it = s.writers.find(address);
+    if (it == s.writers.end()) {
+        return;
+    }
+    for (const u64 hash : it->second) {
+        s.written_by[hash].images[address] = true;
+    }
 }
 
 void NotePresentGpu(double ms) {
@@ -191,10 +218,19 @@ void FrameTick() {
     });
     for (size_t i = 0; i < dispatches.size() && i < 10; ++i) {
         const auto& [hash, d] = dispatches[i];
+        u32 written = 0, sampled = 0;
+        if (const auto it = s.written_by.find(hash); it != s.written_by.end()) {
+            for (const auto& [address, was_sampled] : it->second.images) {
+                ++written;
+                sampled += was_sampled;
+            }
+        }
         std::printf("  dispatch cs %016llx: %.1f/frame, ended a render pass %.1f/frame, barrier "
-                    "first %.1f/frame, right after the same shader %.1f/frame\n",
+                    "first %.1f/frame, right after the same shader %.1f/frame; images written %u, "
+                    "of them sampled later by the GPU %u\n",
                     static_cast<unsigned long long>(hash), d.dispatches / frames,
-                    d.ended_pass / frames, d.barrier / frames, d.after_same / frames);
+                    d.ended_pass / frames, d.barrier / frames, d.after_same / frames, written,
+                    sampled);
     }
     s.dispatches.clear();
 

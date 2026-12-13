@@ -30,6 +30,8 @@ void NoteDispatch(u64 hash, bool ended_render_pass, bool barrier, VAddr read_ima
                   u32 written_height, u32 num_images);
 void NoteAliasCopy(VAddr address, u32 src_format, u32 dst_format, u32 width, u32 height);
 void NotePresentGpu(double ms);
+/// The image at `address` was bound as a texture (sampled) by a draw or dispatch.
+void NoteImageSampled(VAddr address);
 /// Once per guest frame (GPU command thread): prints every 5 s.
 void FrameTick();
 

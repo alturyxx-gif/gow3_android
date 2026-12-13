@@ -257,6 +257,15 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_uffd_tracking,
         ),
         LaunchParam(
+            key = "cpu_light_probes", labelRes = R.string.param_cpu_light_probes, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_cpu_light_probes,
+        ),
+        LaunchParam(
             key = "jit_disk_cache", labelRes = R.string.param_jit_disk_cache, category = LaunchCategory.PERFORMANCE,
             options = listOf(
                 LaunchOption("0", R.string.param_option_off),
