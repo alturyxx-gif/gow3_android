@@ -1105,6 +1105,12 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     // spartanport: a minimized window has no pixels on Windows (0x0) or is hidden/occluded; keep the swapchain
     // and skip presenting until the window is restored.
     if (window.IsMinimized() || window.GetWidth() <= 0 || window.GetHeight() <= 0) {
+#ifdef __ANDROID__
+        if (!is_reusing_frame && frame->direct_index >= 0) {
+            swapchain.ReturnImage(u32(frame->direct_index), frame->direct_generation);
+            frame->direct_index = -1;
+        }
+#endif
         free_frame();
         return;
     }

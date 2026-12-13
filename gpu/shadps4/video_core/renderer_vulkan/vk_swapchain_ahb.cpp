@@ -409,6 +409,13 @@ std::optional<u32> Swapchain::TryAcquireReadyImage() {
     return index;
 }
 
+void Swapchain::ReturnImage(u32 index, u32 buffer_generation) {
+    std::scoped_lock lock{acquire_mutex};
+    if (buffer_generation == generation && index < buffers.size()) {
+        free_queue.push_front(index); // its release fence was consumed: no wait needed
+    }
+}
+
 void Swapchain::ImportAcquire(u32 index) {
     Buffer& buffer = buffers[index];
     buffer.acquire_imported = false;

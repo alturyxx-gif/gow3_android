@@ -60,6 +60,8 @@ public:
     /// waiting and without selecting it (another thread presents); nullopt when there is none
     /// right now or the present thread holds the buffers (the caller takes the regular path).
     std::optional<u32> TryAcquireReadyImage();
+    /// A buffer from TryAcquireReadyImage that will not be presented after all: free again.
+    void ReturnImage(u32 index, u32 buffer_generation);
     vk::Image ImageAt(u32 index) const { return buffers[index].image; }
     vk::ImageView ViewAt(u32 index) const { return buffers[index].view; }
 

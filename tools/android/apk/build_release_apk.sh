@@ -74,7 +74,7 @@ mkdir -p out/release
 "$bt/apksigner" verify --verbose "$apk" >/dev/null
 "$bt/aapt" dump badging "$apk" | grep -F com.spartanport.android >/dev/null
 unzip -l "$apk" | grep -F lib/arm64-v8a/libgow3 >/dev/null
-python3 tools/android/apk/validate_release_apk.py "$apk" --aapt "$bt/aapt" \
+python3 tools/android/apk/validate_release_apk.py "$apk" --aapt "$bt/aapt" ${GOW3_DEBUGGABLE:+--allow-debuggable} \
     --manifest tools/android/runtime/runtime-manifest.bionic.json
 (cd out/release && if command -v sha256sum >/dev/null; then
     sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256"
