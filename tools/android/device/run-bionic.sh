@@ -61,8 +61,10 @@ grep -q '^deferred_readback=' "$SPARTAN_CONFIG" 2>/dev/null || printf 'deferred_
 grep -q '^stale_readback=' "$SPARTAN_CONFIG" 2>/dev/null || printf 'stale_readback=1\n' >> "$SPARTAN_CONFIG"
 # gpu_profile=1: the engine's GPU profiler (timestamps around every pass; it ends render passes to
 # take them, so the game runs slower while it is on): per-pass costs in the log every 5 s, and each
-# thread's CPU use and cores (src/runtime_threadprof.c).
-[ "$(setting gpu_profile)" = 1 ] && export SPARTAN_GPU_PROFILE=1
+# thread's CPU use and cores (src/runtime_threadprof.c), and where the GPU command thread waits for
+# the draw recording thread and what the shader compiles cost (SPARTAN_FRAME_STATS), and every place
+# the CPU stops to wait for the GPU, with its cost (SPARTAN_PERF_DIAG).
+[ "$(setting gpu_profile)" = 1 ] && export SPARTAN_GPU_PROFILE=1 SPARTAN_FRAME_STATS=1 SPARTAN_PERF_DIAG=1
 # fast_cores=1: the game's main thread and the GPU command thread run on the fastest cores
 # (src/runtime_threadprof.c): each frame passes through them in turn.
 [ "$(setting fast_cores)" = 1 ] && export SPARTAN_FAST_CORES=1
