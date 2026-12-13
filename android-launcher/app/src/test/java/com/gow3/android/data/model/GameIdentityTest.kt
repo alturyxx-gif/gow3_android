@@ -45,15 +45,15 @@ class GameIdentityTest {
     }
 
     @Test fun `valid game dir resolves ready with identity fields`() {
-        val dir = syntheticGame("ready", "CUSA01740", "01.00")
+        val dir = syntheticGame("ready", "CUSA01740", "01.02")
         val state = GameIdentity.load(dir.path, null) { File(catalogs, it).inputStream() }
         val catalog = (state as GameIdentityState.Ready).catalog
         assertEquals("CUSA01740", catalog.titleId)
-        assertEquals("01.00", catalog.appVersion)
+        assertEquals("01.02", catalog.appVersion)
     }
 
     @Test fun `unreadable update folder maps to invalid_update and bad version to version`() {
-        val base = syntheticGame("base", "CUSA01740", "01.00")
+        val base = syntheticGame("base", "CUSA01740", "01.02")
         val wrongTitle = syntheticGame("wrong", "CUSA01715", "01.02")
         val newer = syntheticGame("newer", "CUSA01740", "01.03")
         assertEquals(
@@ -67,7 +67,7 @@ class GameIdentityTest {
     }
 
     @Test fun `asset open failure after valid identity falls back to read_failed`() {
-        val dir = syntheticGame("read-fail", "CUSA01740", "01.00")
+        val dir = syntheticGame("read-fail", "CUSA01740", "01.02")
         val state = GameIdentity.load(dir.path, null) { throw java.io.IOException("asset missing") }
         assertEquals(GameIdentityState.Failed(CatalogProblem.READ_FAILED), state)
     }

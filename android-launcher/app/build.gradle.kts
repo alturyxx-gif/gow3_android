@@ -19,7 +19,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.gow3.android.bionic"
+        applicationId = "com.spartanport.android"
         minSdk = 28
         targetSdk = 28
         versionCode = 3000001
@@ -113,7 +113,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 // 一键构建携带匹配的无游戏运行时；指纹未变时不重写 payload（内容感知复制）。
 val stageDebugRuntime by tasks.registering(Exec::class) {
     workingDir = rootProject.projectDir.parentFile
-    commandLine("bash", "tools/android/debug/stage_bionic_runtime.sh")
+    commandLine("bash", "tools/android/stage_runtime.sh")
     // 没有可靠的 up-to-date 输入：总是重新执行（指纹命中时只做一次 sha256 对比，很快）。
     outputs.upToDateWhen { false }
 }

@@ -25,9 +25,12 @@ internal object MobilePresets {
     // 预设只挂钩分辨率档位（经 render_resolution 联动选择分辨率补丁）与六项画面
     // 特效关闭补丁；视频跳过类补丁（Skip Intro、按 X 跳过视频）是玩家个人选择，
     // 不被预设连带开启，也不参与预设匹配判定。fps 与图形参数同样独立于预设。
-    private val patchNames = setOf(
-        "Disable SSAO", "Disable Motion Blur", "Disable Depth of Field", "Disable Bloom",
-        "Disable Soft Particles", "Disable Dynamic Shadows",
+    // gport: the 3.0 patch file keeps only these two; motion blur, bloom, shadows and depth of field
+    // are the game's own Options > Graphics switches there (gow3.ini keys the runtime reads at start),
+    // so the presets turn those off through the settings instead of patches.
+    private val patchNames = setOf("Disable SSAO", "Disable Soft Particles")
+    private val effectSettings = mapOf(
+        "motion_blur" to "0", "bloom" to "0", "shadows" to "0", "depth_of_field" to "0",
     )
 
     fun available(catalog: PatchCatalog?): List<MobilePreset> {
@@ -45,7 +48,7 @@ internal object MobilePresets {
     fun updates(preset: MobilePreset, catalog: PatchCatalog, ini: Map<String, String>): Map<String, String> {
         require(preset in available(catalog))
         val selected = catalog.selected(ini + preset.settings) + patchNames
-        return preset.settings + mapOf(
+        return preset.settings + effectSettings + mapOf(
             catalog.selectionKey to catalog.patches.filter { it.name in selected }.joinToString(";") { it.name },
             "restart_unconfirmed" to "0",
         )
@@ -56,6 +59,7 @@ internal object MobilePresets {
         if (catalog == null) return null
         val selected = catalog.selected(ini)
         if (!selected.containsAll(patchNames)) return null
+        if (effectSettings.any { (key, value) -> ini[key] != value }) return null
         return available(catalog).firstOrNull { preset ->
             preset.settings.all { (key, value) -> ini[key] == value }
         }

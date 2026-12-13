@@ -119,7 +119,7 @@ data class PatchCatalog(val titleId: String, val appVersion: String, val patches
         val selected = if (selectionKey in ini) ini.getValue(selectionKey).split(';').filter { it.isNotBlank() }.toMutableSet()
         else patches.filter { it.defaultEnabled }.map { it.name }.toMutableSet()
         val resolution = ini["render_resolution"] ?: "native"
-        val fps = ini["engine_fps"] ?: "120"
+        val fps = ini["engine_fps"] ?: "60" // gport: as LaunchParams and gow3.default.ini (3.0 has a 120 FPS patch)
         selected.removeAll { it.startsWith("Resolution Patch") || it.startsWith("Frame Rate Patch") }
         patches.firstOrNull { it.resolution == resolution }?.let { selected.add(it.name) }
         patches.firstOrNull { it.fps == fps }?.let { selected.add(it.name) }

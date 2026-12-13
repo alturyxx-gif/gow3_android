@@ -1,7 +1,7 @@
 {
  "schema_version": 1,
  "profile": "release-bionic-3.0",
- "application_id": "com.gow3.android.bionic",
+ "application_id": "com.spartanport.android",
  "java_package": "com.gow3.android.game",
  "target_sdk": 28,
  "abi": "arm64-v8a",

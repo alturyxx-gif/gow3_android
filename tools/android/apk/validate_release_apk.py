@@ -4,7 +4,7 @@
 Bionic counterpart of the retired glibc validator. The differences that matter:
 the runtime payload carries the Bionic runtime tree (no rootfs), the APK ships
 libgow3prepare.so/libgow3present.so instead of the retired fexdroid bridges, and
-the application id is com.gow3.android.bionic.
+the application id is com.spartanport.android.
 """
 import argparse
 import hashlib
@@ -17,7 +17,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-APPLICATION_ID = 'com.gow3.android.bionic'
+APPLICATION_ID = 'com.spartanport.android'
 JAVA_PACKAGE = 'com/gow3/android/game'
 REQUIRED_LIBS = ('lib/arm64-v8a/libgow3prepare.so', 'lib/arm64-v8a/libgow3present.so')
 FORBIDDEN_LIBS = ('lib/arm64-v8a/libfxdisplay.so', 'lib/arm64-v8a/libfxio.so')

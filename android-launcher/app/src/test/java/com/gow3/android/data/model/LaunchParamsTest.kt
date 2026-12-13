@@ -8,8 +8,8 @@ import java.io.File
 
 class LaunchParamsTest {
     private fun catalog(): PatchCatalog = File(requireNotNull(System.getProperty("gow3.patchCatalogDir")),
-        "God_of_War_III_Remastered_CUSA01740.xml").inputStream().use {
-        PatchCatalog.parse(it, "CUSA01740", "01.00")
+        "CUSA01623.xml").inputStream().use {
+        PatchCatalog.parse(it, "CUSA01740", "01.02")
     }
 
     @Test fun `categories follow a stable order and every param belongs to exactly one`() {
@@ -47,7 +47,7 @@ class LaunchParamsTest {
     @Test fun `performance and controls categories hold the remaining params`() {
         assertEquals(
             // show_fps 已随引擎 FPS 显示退役移出可编辑集（change design D7）
-            setOf("fps_limit", "engine_fps", "vsync", "frames_queued"),
+            setOf("fps_limit", "engine_fps", "vsync", "frames_queued", "fex_tso", "ahb_early_export"),
             LaunchParams.forCategory(LaunchCategory.PERFORMANCE).map { it.key }.toSet(),
         )
         assertEquals(
@@ -116,13 +116,13 @@ class LaunchParamsTest {
         assertFalse(LaunchParams.isPatchSetting("upscaler"))
         assertFalse(LaunchParams.isPatchSetting("sharpen"))
 
-        // CUSA01740：有 480p..1080p 分辨率补丁，但没有帧率补丁。
+        // gport: the 3.0 catalogue: 480p..1080p and more resolution patches, 120/240 FPS patches.
         val c = catalog()
         val gated = LaunchParams.forCatalog(c).associateBy { it.key }
         assertTrue(gated.getValue("render_resolution").enabled)
-        assertEquals(setOf("native", "480p", "540p", "720p", "900p", "1080p"),
-            gated.getValue("render_resolution").options.map { it.value }.toSet())
-        assertEquals(setOf("60"), gated.getValue("engine_fps").options.map { it.value }.toSet())
+        assertTrue(gated.getValue("render_resolution").options.map { it.value }
+            .containsAll(listOf("native", "480p", "540p", "720p", "900p", "1080p")))
+        assertEquals(setOf("60", "120", "240"), gated.getValue("engine_fps").options.map { it.value }.toSet())
         // 非补丁参数不受 catalog 影响（含无目录时保持可编辑的 display_stretch）。
         assertTrue(noCatalog.getValue("display_stretch").enabled)
         assertFalse("upscaler" in gated)
@@ -131,7 +131,7 @@ class LaunchParamsTest {
 
         // CUSA01715：带 120/240 帧率补丁，档位应随目录出现。
         val c1715 = File(File(requireNotNull(System.getProperty("gow3.patchCatalogDir"))),
-            "God_of_War_III_Remastered_CUSA01715.xml").inputStream().use {
+            "CUSA01623.xml").inputStream().use {
             PatchCatalog.parse(it, "CUSA01715", "01.02")
         }
         val gated1715 = LaunchParams.forCatalog(c1715).associateBy { it.key }

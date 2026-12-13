@@ -25,19 +25,23 @@ public class RuntimeInstallerTest {
     private static final String MANIFEST =
             // java_package 必须是统一后的 bridge 包（consolidate-android-launcher-architecture：
             // ro.cobrabm.fexdroid → com.gow3.android.game），validateRuntime 按它拒绝异包 payload。
-            "{\"schema_version\": 1, \"application_id\": \"com.gow3.android.bionic\","
+            "{\"schema_version\": 1, \"application_id\": \"com.spartanport.android\","
             + " \"java_package\": \"com.gow3.android.game\"}";
 
     /** A minimal but complete Bionic runtime tree, the shape the installer accepts. */
     private File bionicTree(File root) throws IOException {
         write(root, "runtime-manifest.json", MANIFEST);
-        write(root, "gow3port/bionic/bin/gow3-probe", "#!/system/bin/sh\n");
+        write(root, "gow3port/bionic/bin/spartanport-probe", "#!/system/bin/sh\n");
+        write(root, "gow3port/bionic/bin/spartanport-python", "elf");
         write(root, "gow3port/bionic/bin/kgsl-chip-id", "elf");
-        write(root, "gow3port/bionic/lib/libgow3cpu.so", "elf");
-        write(root, "gow3port/bionic/lib/libgow3gpu.so", "elf");
+        write(root, "gow3port/bionic/lib/libgportcpu.so", "elf");
+        write(root, "gow3port/bionic/lib/libgportgpu.so", "elf");
+        write(root, "gow3port/python/lib/libpython3.14.so", "elf");
+        write(root, "gow3port/run.py", "");
         write(root, "gow3port/run-bionic.sh", "#!/system/bin/sh\n");
         write(root, "home/gow3port/.keep", "");
-        makeExecutable(root, "gow3port/bionic/bin/gow3-probe");
+        makeExecutable(root, "gow3port/bionic/bin/spartanport-probe");
+        makeExecutable(root, "gow3port/bionic/bin/spartanport-python");
         makeExecutable(root, "gow3port/bionic/bin/kgsl-chip-id");
         makeExecutable(root, "gow3port/run-bionic.sh");
         return root;
@@ -64,14 +68,14 @@ public class RuntimeInstallerTest {
     @Test
     public void completeBionicTreeIsAccepted() throws Exception {
         File tree = bionicTree(tmp.newFolder());
-        RuntimeInstaller.validateRuntime(tree, "com.gow3.android.bionic");
+        RuntimeInstaller.validateRuntime(tree, "com.spartanport.android");
     }
 
     /** debug 变体包名带 ".debug" 后缀（applicationIdSuffix），payload 仍按基础 id 发布，必须放行。 */
     @Test
     public void debugSuffixedApplicationIdAcceptsBaseManifest() throws Exception {
         File tree = bionicTree(tmp.newFolder());
-        RuntimeInstaller.validateRuntime(tree, "com.gow3.android.bionic.debug");
+        RuntimeInstaller.validateRuntime(tree, "com.spartanport.android.debug");
     }
 
     /** 后缀只在尾部剥：中间带 .debug 的异包 id 仍要拒绝。 */
@@ -86,9 +90,9 @@ public class RuntimeInstallerTest {
     public void manifestOfAnotherApplicationIdIsRefused() throws Exception {
         File tree = bionicTree(tmp.newFolder());
         // 旧 glibc 包的 manifest：Bionic 包里装它，payload 会写进另一个包的路径契约
-        write(tree, "runtime-manifest.json", MANIFEST.replace("com.gow3.android.bionic", "com.gow3.android"));
+        write(tree, "runtime-manifest.json", MANIFEST.replace("com.spartanport.android", "com.gow3.android.bionic"));
         assertThrows(IllegalStateException.class,
-                () -> RuntimeInstaller.validateRuntime(tree, "com.gow3.android.bionic"));
+                () -> RuntimeInstaller.validateRuntime(tree, "com.spartanport.android"));
     }
 
     @Test
@@ -96,27 +100,27 @@ public class RuntimeInstallerTest {
         File tree = bionicTree(tmp.newFolder());
         assertTrue(new File(tree, "runtime-manifest.json").delete());
         assertThrows(IllegalStateException.class,
-                () -> RuntimeInstaller.validateRuntime(tree, "com.gow3.android.bionic"));
+                () -> RuntimeInstaller.validateRuntime(tree, "com.spartanport.android"));
     }
 
     @Test
     public void incompleteBionicTreeIsRefused() throws Exception {
         for (String missing : new String[]{
-                "gow3port/bionic/bin/gow3-probe", "gow3port/bionic/bin/kgsl-chip-id",
-                "gow3port/bionic/lib/libgow3gpu.so", "gow3port/run-bionic.sh", "home/gow3port"}) {
+                "gow3port/bionic/bin/spartanport-probe", "gow3port/bionic/bin/kgsl-chip-id",
+                "gow3port/bionic/lib/libgportgpu.so", "gow3port/run-bionic.sh", "home/gow3port"}) {
             File tree = bionicTree(tmp.newFolder());
             deleteRecursively(new File(tree, missing));
             assertThrows("缺少 " + missing + " 应被拒绝", IllegalStateException.class,
-                    () -> RuntimeInstaller.validateRuntime(tree, "com.gow3.android.bionic"));
+                    () -> RuntimeInstaller.validateRuntime(tree, "com.spartanport.android"));
         }
     }
 
     @Test
     public void loaderWithoutExecuteBitIsRefused() throws Exception {
         File tree = bionicTree(tmp.newFolder());
-        assertTrue(new File(tree, "gow3port/bionic/bin/gow3-probe").setExecutable(false));
+        assertTrue(new File(tree, "gow3port/bionic/bin/spartanport-probe").setExecutable(false));
         assertThrows(IllegalStateException.class,
-                () -> RuntimeInstaller.validateRuntime(tree, "com.gow3.android.bionic"));
+                () -> RuntimeInstaller.validateRuntime(tree, "com.spartanport.android"));
     }
 
     @Test
@@ -124,7 +128,7 @@ public class RuntimeInstallerTest {
         File tree = bionicTree(tmp.newFolder());
         write(tree, "gow3port/rootfs/bin/sh", "x");
         assertThrows(IllegalStateException.class,
-                () -> RuntimeInstaller.validateRuntime(tree, "com.gow3.android.bionic"));
+                () -> RuntimeInstaller.validateRuntime(tree, "com.spartanport.android"));
     }
 
     /** 8.4 的收口：glibc 形状的 payload 必须被拒绝，而不是像以前那样回落校验后装进设备。 */
@@ -139,8 +143,8 @@ public class RuntimeInstallerTest {
         write(tree, "rootfs/usr/bin/python3.13", "elf");
         write(tree, "rootfs/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1", "elf");
         write(tree, "gow3port/arm64/bin/gow3-probe", "elf");
-        write(tree, "gow3port/arm64/lib/libgow3cpu.so", "elf");
-        write(tree, "gow3port/arm64/lib/libgow3gpu.so", "elf");
+        write(tree, "gow3port/arm64/lib/libgportcpu.so", "elf");
+        write(tree, "gow3port/arm64/lib/libgportgpu.so", "elf");
         write(tree, "gow3port/arm64/lsfg/liblsfg-vk.so", "elf");
         write(tree, "gow3port/arm64/lsfg/VkLayer_LS_frame_generation.json", "{}");
         write(tree, "home/gow3port/.keep", "");
@@ -152,7 +156,7 @@ public class RuntimeInstallerTest {
         makeExecutable(tree, "gow3port/arm64/bin/gow3-probe");
         makeExecutable(tree, "rootfs/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1");
         assertThrows("glibc payload 装上也跑不了（启动分支已删），必须拒绝", IllegalStateException.class,
-                () -> RuntimeInstaller.validateRuntime(tree, "com.gow3.android.bionic"));
+                () -> RuntimeInstaller.validateRuntime(tree, "com.spartanport.android"));
     }
 
     // ---- promote: the transactional swap ----
@@ -168,7 +172,7 @@ public class RuntimeInstallerTest {
         RuntimeInstaller.promote(files, stage, "a".repeat(64));
 
         assertFalse("旧 gow3port 应被新树替换", new File(files, "gow3port/stale.txt").exists());
-        assertTrue(new File(files, "gow3port/bionic/bin/gow3-probe").isFile());
+        assertTrue(new File(files, "gow3port/bionic/bin/spartanport-probe").isFile());
         assertEquals("a".repeat(64),
                 new String(Files.readAllBytes(new File(files, ".runtime.sha256").toPath()),
                         StandardCharsets.US_ASCII).trim());

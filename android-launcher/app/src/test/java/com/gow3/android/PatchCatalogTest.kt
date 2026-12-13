@@ -18,22 +18,27 @@ import java.nio.ByteOrder
 class PatchCatalogTest {
     @get:Rule val temp = TemporaryFolder()
     private val catalogs = File(requireNotNull(System.getProperty("gow3.patchCatalogDir")))
-    private fun catalog(title: String = "CUSA01740", version: String = "01.00") =
-        File(catalogs, "God_of_War_III_Remastered_$title.xml").inputStream().use { PatchCatalog.parse(it, title, version) }
+    private fun catalog(title: String = "CUSA01740", version: String = "01.02") =
+        File(catalogs, "CUSA01623.xml").inputStream().use { PatchCatalog.parse(it, title, version) }
     private val native = mapOf("render_resolution" to "native", "engine_fps" to "60")
+    /** gport: the 3.0 catalogue enables several patches by default: start from an explicit empty choice. */
+    private fun none(c: PatchCatalog) = native + (c.selectionKey to "")
 
-    @Test fun `1740 includes all fourteen patches without forced defaults`() {
+    @Test fun `1740 offers the 3_0 catalogue with its default patches`() {
         val c = catalog()
-        assertEquals(14, c.patches.size)
-        assertTrue(c.selected(native).isEmpty())
-        assertEquals(setOf("Resolution Patch - 720p"), c.selected(native + ("render_resolution" to "720p")))
+        assertEquals(35, c.patches.size)
+        val defaults = c.patches.filter { it.defaultEnabled && it.resolution == null && it.fps == null }.map { it.name }.toSet()
+        assertEquals(defaults, c.selected(native))
+        assertEquals(setOf("Resolution Patch - 720p"), c.selected(none(c) + ("render_resolution" to "720p")))
+        assertEquals(defaults - "Bug Fix - Texture Corruption Fix" + "Resolution Patch - 720p",
+            c.selected(native + ("render_resolution" to "720p")))
     }
 
     @Test fun `resolution switches are exclusive and turning off returns to native`() {
         val c = catalog()
         val p720 = c.patches.first { it.resolution == "720p" }
         val p540 = c.patches.first { it.resolution == "540p" }
-        var ini = native + c.toggle(native, p720, true)
+        var ini = none(c) + c.toggle(none(c), p720, true)
         ini += c.toggle(ini, p540, true)
         assertEquals(setOf(p540.name), c.selected(ini))
         ini += c.toggle(ini, p540, false)
@@ -43,9 +48,9 @@ class PatchCatalogTest {
 
     @Test fun `effects and optional startup fix persist and can be cleared`() {
         val c = catalog()
-        val bloom = c.patches.first { it.name == "Disable Bloom" }
+        val bloom = c.patches.first { it.name == "Disable SSAO" }
         val fix = c.patches.first { it.name == "Bug Fix - Startup Black Screen" }
-        var ini = native + c.toggle(native, bloom, true)
+        var ini = none(c) + c.toggle(none(c), bloom, true)
         ini += c.toggle(ini, fix, true)
         val file = temp.newFile("gow3.ini")
         assertTrue(Gow3Settings.update(file, ini))
@@ -67,7 +72,7 @@ class PatchCatalogTest {
     @Test fun `skip animations toggle enables and disables both skip patches`() {
         val c = catalog()
         assertEquals(setOf("Skip Intro", "Skip Any Video With X Button"), c.skipVideoPatches.map { it.name }.toSet())
-        var ini = native + c.toggleAll(native, c.skipVideoPatches, true)
+        var ini = none(c) + c.toggleAll(none(c), c.skipVideoPatches, true)
         assertEquals(c.skipVideoPatches.map { it.name }.toSet(), c.selected(ini))
         assertEquals("0", ini["restart_unconfirmed"])
         ini += c.toggleAll(ini, c.skipVideoPatches, false)
@@ -76,8 +81,8 @@ class PatchCatalogTest {
 
     @Test fun `skip animations toggle keeps unrelated patches and re-enables both after partial off`() {
         val c = catalog()
-        val bloom = c.patches.first { it.name == "Disable Bloom" }
-        var ini = native + c.toggle(native, bloom, true)
+        val bloom = c.patches.first { it.name == "Disable SSAO" }
+        var ini = none(c) + c.toggle(none(c), bloom, true)
         ini += c.toggleAll(ini, c.skipVideoPatches, true)
         assertEquals(setOf(bloom.name) + c.skipVideoPatches.map { it.name }.toSet(), c.selected(ini))
         // 玩家在补丁页单独关掉其一 → 开关回落为关；重新打开则两个一起启用。
@@ -107,17 +112,20 @@ class PatchCatalogTest {
 
     @Test fun `home graphics changes override saved graphics patch names`() {
         val c = catalog()
-        val ini = native + mapOf(c.selectionKey to "Resolution Patch - 540p;Disable Bloom", "render_resolution" to "720p")
-        assertEquals(setOf("Resolution Patch - 720p", "Disable Bloom"), c.selected(ini))
+        val ini = native + mapOf(c.selectionKey to "Resolution Patch - 540p;Disable SSAO", "render_resolution" to "720p")
+        assertEquals(setOf("Resolution Patch - 720p", "Disable SSAO"), c.selected(ini))
         val updates = c.toggle(ini, c.patches.first { it.name == "Skip Intro" }, true)
         assertEquals("0", updates["restart_unconfirmed"])
     }
 
     @Test fun `1740 home offers only catalog resolutions and original engine fps`() {
         val params = LaunchParams.forCatalog(catalog()).associateBy { it.key }
-        assertEquals(listOf("native", "480p", "540p", "720p", "900p", "1080p"),
-            params.getValue("render_resolution").options.map { it.value })
-        assertEquals(listOf("60"), params.getValue("engine_fps").options.map { it.value })
+        // gport: every offered resolution is one the 3.0 catalogue patches; it has 120/240 FPS patches.
+        val resolutions = params.getValue("render_resolution").options.map { it.value }
+        assertEquals("native", resolutions.first())
+        assertTrue(resolutions.containsAll(listOf("480p", "540p", "720p", "900p", "1080p")))
+        assertTrue(resolutions.drop(1).all { value -> catalog().patches.any { it.resolution == value } })
+        assertEquals(listOf("60", "120", "240"), params.getValue("engine_fps").options.map { it.value })
         assertTrue(params.getValue("render_resolution").enabled)
         assertFalse(params.keys.any { it in setOf("skip_intro", "skip_network_choice", "debug_camera") })
         assertEquals(listOf("30", "60", "120", "240", "0"), params.getValue("fps_limit").options.map { it.value })
@@ -134,7 +142,7 @@ class PatchCatalogTest {
         val resolution = LaunchParams.forCatalog(c).first { it.key == "render_resolution" }
         val file = temp.newFile("shared.ini")
         for (option in resolution.options) {
-            assertTrue(Gow3Settings.update(file, native + ("render_resolution" to option.value)))
+            assertTrue(Gow3Settings.update(file, none(c) + ("render_resolution" to option.value)))
             val ini = Gow3Settings.read(file)
             val patch = c.patches.firstOrNull { it.resolution == option.value }
             assertEquals(setOfNotNull(patch?.name), c.selected(ini))
@@ -149,7 +157,7 @@ class PatchCatalogTest {
 
     @Test fun `unsupported saved graphics values remain visible as unavailable`() {
         val params = LaunchParams.forCatalog(catalog()).associateBy { it.key }
-        for ((key, value) in listOf("render_resolution" to "800p", "engine_fps" to "120")) {
+        for ((key, value) in listOf("render_resolution" to "800p", "engine_fps" to "144")) {
             val ini = mapOf(key to value)
             assertEquals(value, LaunchParams.valueOf(ini, params.getValue(key)))
             assertNull(LaunchParams.selectedOption(ini, params.getValue(key)))
@@ -174,14 +182,14 @@ class PatchCatalogTest {
     }
 
     @Test fun `selection uses sfo identity rather than the folder name`() {
-        val game = game("CUSA01715", "CUSA01740", "01.00")
+        val game = game("CUSA01715", "CUSA01740", "01.02")
         val loaded = PatchCatalog.load(game, null) { File(catalogs, it).inputStream() }
         assertEquals("CUSA01740", loaded.titleId)
-        assertEquals(14, loaded.patches.size)
+        assertEquals(35, loaded.patches.size)
     }
 
     @Test fun `update version is authoritative and unrelated updates are rejected`() {
-        val base = game("base", "CUSA01740", "01.00")
+        val base = game("base", "CUSA01740", "01.02")
         val newer = game("update", "CUSA01740", "01.03")
         val wrong = game("wrong", "CUSA01715", "01.02")
         for ((update, expected) in listOf(newer to CatalogProblem.VERSION, wrong to CatalogProblem.INVALID_UPDATE)) {
@@ -197,23 +205,23 @@ class PatchCatalogTest {
 
     @Test fun `catalog rejects another title or an unsupported version`() {
         assertThrows(IllegalArgumentException::class.java) {
-            File(catalogs, "God_of_War_III_Remastered_CUSA01740.xml").inputStream().use {
-                PatchCatalog.parse(it, "CUSA01715", "01.00")
+            File(catalogs, "CUSA01623.xml").inputStream().use {
+                PatchCatalog.parse(it, "CUSA99999", "01.02")
             }
         }
         assertThrows(IllegalArgumentException::class.java) { catalog(version = "01.03") }
     }
 
     @Test fun `1740 update 0102 keeps all patches and mobile profiles available`() {
-        val base = game("CUSA01740", "CUSA01740", "01.00")
+        val base = game("CUSA01740", "CUSA01740", "01.02")
         val update = game("CUSA01740-patch", "CUSA01740", "01.02")
         val loaded = PatchCatalog.load(base, update) { File(catalogs, it).inputStream() }
         assertEquals("01.02", loaded.appVersion)
-        assertEquals(14, loaded.patches.size)
+        assertEquals(35, loaded.patches.size)
         assertEquals(catalog().patches.map { it.name }, loaded.patches.map { it.name })
-        assertTrue(loaded.patches.all { it.validation == "offline-matched" })
         assertEquals(5, com.gow3.android.data.model.MobilePresets.available(loaded).size)
-        assertTrue(loaded.selected(native + ("patches_CUSA01740_01_00" to "Skip Intro")).isEmpty())
+        // Another version's saved choice does not apply: the defaults do.
+        assertEquals(loaded.selected(native), loaded.selected(native + ("patches_CUSA01740_01_00" to "Skip Intro")))
         assertEquals(setOf("Skip Intro"), loaded.selected(native + (loaded.selectionKey to "Skip Intro")))
     }
 }

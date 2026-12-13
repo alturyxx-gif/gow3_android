@@ -8,7 +8,7 @@
 #
 # usage: run-bionic.sh [game|vulkan]
 set -eu
-files=${FXD_FILES:-/data/user/0/com.gow3.android.bionic/files}
+files=${FXD_FILES:-/data/user/0/com.spartanport.android/files}
 base="$files/gow3port"
 bionic="$base/bionic"
 python="$base/python"

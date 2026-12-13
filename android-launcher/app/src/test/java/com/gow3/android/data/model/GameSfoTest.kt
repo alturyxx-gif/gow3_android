@@ -70,13 +70,13 @@ class GameSfoTest {
                 sfoBytes(
                     "TITLE_ID" to "CUSA01740",
                     "TITLE" to "God of War™ III Remastered",
-                    "APP_VER" to "01.00",
+                    "APP_VER" to "01.02",
                 ),
             ),
         )
         assertEquals("CUSA01740", values?.get("TITLE_ID"))
         assertEquals("God of War™ III Remastered", values?.get("TITLE"))
-        assertEquals("01.00", values?.get("APP_VER"))
+        assertEquals("01.02", values?.get("APP_VER"))
     }
 
     @Test
@@ -88,13 +88,13 @@ class GameSfoTest {
     @Test
     fun `saveDirName falls back to TITLE_ID`() {
         // 本机真实情况：INSTALL_DIR_SAVEDATA 缺席，只有 TITLE_ID。
-        val file = tempFile(sfoBytes("TITLE_ID" to "CUSA01740", "APP_VER" to "01.00"))
+        val file = tempFile(sfoBytes("TITLE_ID" to "CUSA01740", "APP_VER" to "01.02"))
         assertEquals("CUSA01740", GameSfo.saveDirName(file))
     }
 
     @Test
     fun `saveDirName returns null when neither key is present`() {
-        val file = tempFile(sfoBytes("APP_VER" to "01.00", "CATEGORY" to "gd"))
+        val file = tempFile(sfoBytes("APP_VER" to "01.02", "CATEGORY" to "gd"))
         assertNull(GameSfo.saveDirName(file))
     }
 
