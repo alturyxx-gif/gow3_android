@@ -26,7 +26,7 @@ class PatchCatalogTest {
 
     @Test fun `1740 offers the 3_0 catalogue with its default patches`() {
         val c = catalog()
-        assertEquals(39, c.patches.size)
+        assertEquals(23, c.patches.size)
         val defaults = c.patches.filter { it.defaultEnabled && it.resolution == null && it.fps == null }.map { it.name }.toSet()
         assertEquals(defaults, c.selected(native))
         assertEquals(setOf("Resolution Patch - 720p"), c.selected(none(c) + ("render_resolution" to "720p")))
@@ -121,10 +121,9 @@ class PatchCatalogTest {
     @Test fun `1740 home offers only catalog resolutions and original engine fps`() {
         val params = LaunchParams.forCatalog(catalog()).associateBy { it.key }
         // gport: every offered resolution is one the 3.0 catalogue patches; it has 120/240 FPS patches.
-        val resolutions = params.getValue("render_resolution").options.map { it.value }
-        assertEquals("native", resolutions.first())
-        assertTrue(resolutions.containsAll(listOf("480p", "540p", "720p", "900p", "1080p")))
-        assertTrue(resolutions.drop(1).all { value -> catalog().patches.any { it.resolution == value } })
+        // The 16:9 resolutions of v2.1.7-bionic-v4, nothing else.
+        assertEquals(listOf("native", "480p", "540p", "720p", "900p", "1080p", "1440p", "1800p", "4K"),
+            params.getValue("render_resolution").options.map { it.value })
         assertEquals(listOf("60", "120", "240"), params.getValue("engine_fps").options.map { it.value })
         assertTrue(params.getValue("render_resolution").enabled)
         assertFalse(params.keys.any { it in setOf("skip_intro", "skip_network_choice", "debug_camera") })
@@ -185,7 +184,7 @@ class PatchCatalogTest {
         val game = game("CUSA01715", "CUSA01740", "01.02")
         val loaded = PatchCatalog.load(game, null) { File(catalogs, it).inputStream() }
         assertEquals("CUSA01740", loaded.titleId)
-        assertEquals(39, loaded.patches.size)
+        assertEquals(23, loaded.patches.size)
     }
 
     @Test fun `update version is authoritative and unrelated updates are rejected`() {
@@ -217,7 +216,7 @@ class PatchCatalogTest {
         val update = game("CUSA01740-patch", "CUSA01740", "01.02")
         val loaded = PatchCatalog.load(base, update) { File(catalogs, it).inputStream() }
         assertEquals("01.02", loaded.appVersion)
-        assertEquals(39, loaded.patches.size)
+        assertEquals(23, loaded.patches.size)
         assertEquals(catalog().patches.map { it.name }, loaded.patches.map { it.name })
         assertEquals(5, com.gow3.android.data.model.MobilePresets.available(loaded).size)
         // Another version's saved choice does not apply: the defaults do.

@@ -436,13 +436,83 @@ bool ResolutionNeedsRestart() {
          (v.upscaler == UpscalerTaa) != (v.startup_upscaler == UpscalerTaa));
 }
 
+namespace {
+/// The key of a settings line ("key=value", spaces around the key allowed), or "" for anything else.
+std::string LineKey(const std::string& line) {
+    const auto eq = line.find('=');
+    const auto first = line.find_first_not_of(" \t");
+    if (eq == std::string::npos || first == std::string::npos || first >= eq || line[first] == '#') {
+        return {};
+    }
+    std::string key = line.substr(first, eq - first);
+    key.erase(key.find_last_not_of(" \t") + 1);
+    return key;
+}
+
+std::vector<std::string> ReadLines(const char* path, bool* ok = nullptr) {
+    std::vector<std::string> lines;
+    FILE* file = std::fopen(path, "r");
+    if (ok) *ok = file != nullptr;
+    if (!file) return lines;
+    std::string line;
+    for (int c; (c = std::fgetc(file)) != EOF;) {
+        if (c == '\n') {
+            lines.push_back(std::move(line));
+            line.clear();
+        } else if (c != '\r') {
+            line += char(c);
+        }
+    }
+    if (!line.empty()) lines.push_back(std::move(line));
+    std::fclose(file);
+    return lines;
+}
+
+/// The menu's keys (in `staged`) replace theirs in the settings file; every other line stays.
+void MergeSaved(const std::string& staged) {
+    bool read_ok = false;
+    const auto menu = ReadLines(staged.c_str(), &read_ok);
+    if (!read_ok) {
+        std::printf("Settings: cannot read back %s\n", staged.c_str());
+        return;
+    }
+    std::vector<std::string> owned;
+    for (const auto& line : menu) {
+        if (auto key = LineKey(line); !key.empty()) owned.push_back(std::move(key));
+    }
+    std::string merged;
+    for (const auto& line : ReadLines(Path())) {
+        const std::string key = LineKey(line);
+        if (key.empty() || std::find(owned.begin(), owned.end(), key) == owned.end()) {
+            merged += line + "\n";
+        }
+    }
+    for (const auto& line : menu) {
+        merged += line + "\n";
+    }
+    FILE* file = std::fopen(Path(), "w");
+    if (!file) {
+        std::printf("Settings: cannot write %s\n", Path());
+        return;
+    }
+    std::fwrite(merged.data(), 1, merged.size(), file);
+    std::fclose(file);
+    std::remove(staged.c_str());
+}
+} // namespace
+
 void Save() {
     static std::mutex mutex; // the menu and the pad thread (CycleEngineFps)
     std::scoped_lock lock{mutex};
     const auto& v = Get();
-    FILE* file = std::fopen(Path(), "w");
+    // gport: the settings file is shared with whoever launched the game (the Android app keeps its
+    // driver choice, patch selection, controller mapping and switches there). This writes the
+    // menu's own keys to a side file, then keeps every line of the current file whose key the menu
+    // does not own: re-read now, so a choice the launcher saved after the game started survives.
+    const std::string staged = std::string(Path()) + ".menu";
+    FILE* file = std::fopen(staged.c_str(), "w");
     if (!file) {
-        std::printf("Settings: cannot write %s\n", Path());
+        std::printf("Settings: cannot write %s\n", staged.c_str());
         return;
     }
     std::fprintf(file,
@@ -516,7 +586,9 @@ void Save() {
                  int(v.hdr.load()));
     std::fprintf(file, "glyph_style=%s\n", GlyphStyles[std::clamp(v.glyph_style.load(), 0, 4)]);
     std::fclose(file);
+    MergeSaved(staged);
 }
+
 
 float PresetScale(int preset) {
     static constexpr float scales[PresetCount] = {1.0f, 1.5f, 1.7f, 2.0f, 3.0f, 1.3f};

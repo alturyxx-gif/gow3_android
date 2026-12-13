@@ -169,6 +169,9 @@ data class PatchCatalog(val titleId: String, val appVersion: String, val patches
     companion object {
         private const val TEXTURE = "Bug Fix - Texture Corruption Fix"
         const val PATCH_FILE = "CUSA01623.xml"
+        private const val RESOLUTION_PREFIX = "Resolution Patch - "
+        /** The render resolutions the app offers: 16:9 only, as v2.1.7-bionic-v4. */
+        val RESOLUTIONS = setOf("480p", "540p", "720p", "900p", "1080p", "1440p", "1800p", "4K")
 
         /** 「跳过动画」快捷开关绑定的补丁名（四个目录版本均有提供）。 */
         private val SKIP_VIDEO_PATCHES = setOf("Skip Intro", "Skip Any Video With X Button")
@@ -248,6 +251,12 @@ data class PatchCatalog(val titleId: String, val appVersion: String, val patches
             val metas = root.getElementsByTagName("Metadata")
             val patches = (0 until metas.length).map { metas.item(it) as Element }
                 .filter { it.getAttribute("AppVer") == version && it.getAttribute("AppElf") == "eboot.bin" }
+                // gport: the 3.0 file adds ultrawide / 16:10 / 4:3 resolutions for desktop monitors;
+                // the app offers the 16:9 ones v2.1.7-bionic-v4 had.
+                .filter { meta ->
+                    val name = meta.getAttribute("Name")
+                    !name.startsWith(RESOLUTION_PREFIX) || name.removePrefix(RESOLUTION_PREFIX) in RESOLUTIONS
+                }
                 .map { meta ->
                     val always = meta.getAttribute("AlwaysOn").ifEmpty {
                         (meta.getAttribute("Name") == "Bug Fix - Startup Black Screen").toString()
