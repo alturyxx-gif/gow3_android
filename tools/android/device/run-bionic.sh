@@ -115,6 +115,10 @@ fi
 # guest_ftz (gow3.ini): 1 (default) runs the game's threads with the PS4's MXCSR (flush-to-zero,
 # denormals-are-zero; cpu/guest_cpu_fex.cpp); 0 keeps FEXCore's x86 default.
 [ "$(setting guest_ftz)" = 0 ] && export SPARTAN_GUEST_FTZ=0
+# uffd_tracking (gow3.ini): 1 tracks the game's writes to GPU-cached memory with userfaultfd
+# write-protection (gpu/shadps4/video_core/page_manager.cpp) instead of mprotect and SIGSEGV.
+# Experimental: falls back to signals if the kernel refuses userfaultfd.
+[ "$(setting uffd_tracking)" = 1 ] && export SPARTAN_UFFD=1
 # jit_disk_cache (gow3.ini): 1 keeps FEX's translated blocks of the game's code in
 # $HOME/.cache/fex-emu/DiskCache for the next start (blocks found by a hash of their x86 bytes,
 # so a patch or update misses instead of running stale code). Experimental, off by default.

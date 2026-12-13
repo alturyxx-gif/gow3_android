@@ -276,6 +276,17 @@ public:
             throw std::runtime_error("uffdio_api");
         }
 
+        // spartanport: a kernel that takes the API but cannot write-protect a shared memfd page
+        // (the guest memory) would only fail later, in OnMap, and leave writes untracked (stale
+        // textures). Try it on one page first and fall back to signals.
+        if (!ProbeSharedWriteProtect()) {
+            LOG_ERROR(Common_Memory, "userfaultfd cannot write-protect shared memory: falling back to "
+                                     "signal implementation");
+            std::printf("GPU: userfaultfd write-protection of shared memory unavailable: signals\n");
+            close(uffd);
+            throw std::runtime_error("uffd shmem wp");
+        }
+
         // Read faults (readbacks) still arrive as signals.
         Core::Signals::Instance()->RegisterAccessViolationHandler(
             GuestFaultSignalHandler, std::numeric_limits<u32>::min());
@@ -285,6 +296,35 @@ public:
     }
 
     ~UffdImpl() = default;
+
+    bool ProbeSharedWriteProtect() {
+        const int fd = memfd_create("spartanport-uffd-probe", MFD_CLOEXEC);
+        if (fd == -1) {
+            return false;
+        }
+        bool ok = false;
+        if (ftruncate(fd, 4096) == 0) {
+            void* page = mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            if (page != MAP_FAILED) {
+                uffdio_register reg{};
+                reg.range.start = reinterpret_cast<u64>(page);
+                reg.range.len = 4096;
+                reg.mode = UFFDIO_REGISTER_MODE_WP;
+                if (ioctl(uffd, UFFDIO_REGISTER, &reg) == 0) {
+                    uffdio_writeprotect wp{};
+                    wp.range = reg.range;
+                    wp.mode = UFFDIO_WRITEPROTECT_MODE_WP;
+                    ok = ioctl(uffd, UFFDIO_WRITEPROTECT, &wp) == 0;
+                    wp.mode = 0;
+                    ioctl(uffd, UFFDIO_WRITEPROTECT, &wp);
+                    ioctl(uffd, UFFDIO_UNREGISTER, &reg.range);
+                }
+                munmap(page, 4096);
+            }
+        }
+        close(fd);
+        return ok;
+    }
 
     void OnMap(VAddr address, size_t size) override {
         uffdio_register reg{};
