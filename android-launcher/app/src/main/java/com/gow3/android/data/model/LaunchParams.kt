@@ -286,6 +286,15 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_direct_present,
         ),
         LaunchParam(
+            key = "fb_compression", labelRes = R.string.param_fb_compression, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_fb_compression,
+        ),
+        LaunchParam(
             key = "prep_workers", labelRes = R.string.param_prep_workers, category = LaunchCategory.PERFORMANCE,
             options = listOf(
                 LaunchOption("auto", R.string.param_option_prep_auto),

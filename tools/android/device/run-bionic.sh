@@ -133,6 +133,13 @@ fi
 # Experimental: falls back to signals if the kernel refuses userfaultfd.
 [ "$(setting uffd_tracking)" = 1 ] && export SPARTAN_UFFD=1
 # prep_workers (gow3.ini): draw preparation threads (vk_draw_prep.cpp); auto (unset) = half the cores.
+# fb_compression=1 (gow3.ini): view format lists on the engine's images, so Turnip keeps UBWC
+# compression on render targets and uncompressed textures (image.cpp).
+[ "$(setting fb_compression)" = 1 ] && export SPARTAN_UBWC=1
+# tu_debug / ir3_debug (gow3.ini, not in the app): Turnip's TU_DEBUG and its shader compiler's
+# IR3_SHADER_DEBUG flags for a test run, e.g. tu_debug=perf, ir3_debug=disasm.
+[ -n "$(setting tu_debug)" ] && export TU_DEBUG="$(setting tu_debug)"
+[ -n "$(setting ir3_debug)" ] && export IR3_SHADER_DEBUG="$(setting ir3_debug)"
 case "$(setting prep_workers)" in 1|2|3) export SPARTAN_PREP_WORKERS="$(setting prep_workers)" ;; esac
 # jit_disk_cache (gow3.ini): 1 keeps FEX's translated blocks of the game's code in
 # $HOME/.cache/fex-emu/DiskCache for the next start (blocks found by a hash of their x86 bytes,

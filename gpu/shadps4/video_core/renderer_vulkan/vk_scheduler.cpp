@@ -343,7 +343,16 @@ void Scheduler::KickRecording(bool force) {
     // Callers kick where nobody holds the raw command buffer: deferral resumes.
     direct_mode = false;
     // Batches of tens of KiB keep the queue handoff cheap relative to the work it carries.
-    if (!force && full_chunks.empty() && CurrentChunk().Size() < 32 * 1024) {
+    // spartanport: 64 KiB (half a chunk) rather than 32: on the S25 the recorder slept and was
+    // woken for about every 32 KiB, and that futex round trip was a seventh of its time. Forced
+    // kicks (submission, waits) still hand everything over. SPARTAN_KICK_KB overrides.
+    static const size_t kick_bytes = [] {
+        if (const char* env = std::getenv("SPARTAN_KICK_KB")) {
+            return std::clamp<size_t>(std::strtoul(env, nullptr, 10), 4, 120) * 1024;
+        }
+        return size_t{64} * 1024;
+    }();
+    if (!force && full_chunks.empty() && CurrentChunk().Size() < kick_bytes) {
         return;
     }
     if (full_chunks.empty() && CurrentChunk().Empty()) {
