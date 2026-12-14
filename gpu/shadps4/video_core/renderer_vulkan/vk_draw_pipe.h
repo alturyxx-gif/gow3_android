@@ -11,6 +11,13 @@
 
 #pragma once
 
+#ifdef __linux__
+#include <climits>
+#include <cstdint>
+#include <linux/futex.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 #include <cstdlib>
 #include "spartanport_threads.h"
 
@@ -44,7 +51,12 @@ public:
         thread.request_stop();
         published.fetch_add(0, std::memory_order_seq_cst);
         wake.fetch_add(1, std::memory_order_seq_cst);
+#ifdef __linux__
+        syscall(SYS_futex, reinterpret_cast<u32*>(&wake), FUTEX_WAKE_PRIVATE, INT32_MAX, nullptr,
+                nullptr, 0);
+#else
         wake.notify_one();
+#endif
     }
 
     /// True on the draw recording thread.
@@ -85,7 +97,12 @@ public:
         ++packets;
         if (sleeping.load(std::memory_order_seq_cst)) {
             wake.fetch_add(1, std::memory_order_seq_cst);
+#ifdef __linux__
+            syscall(SYS_futex, reinterpret_cast<u32*>(&wake), FUTEX_WAKE_PRIVATE, 1, nullptr,
+                    nullptr, 0);
+#else
             wake.notify_one();
+#endif
         }
     }
 
@@ -111,13 +128,30 @@ public:
         const u32 slot = reason < NumReasons ? reason : ReasonRasterizer;
         ++drains_by_reason[slot];
         const u64 start = Common::FencedRDTSC();
-        for (u32 spins = 0; consumed.load(std::memory_order_acquire) != head; ++spins) {
-            if (spins < 4096) {
-                COMMON_CPU_RELAX();
-            } else {
-                std::this_thread::yield();
-            }
+        // spartanport: a short spin, then sleep until stage B moves on. It used to yield in a loop
+        // for as long as the drain lasted: at the end of each submission that was most of the GPU
+        // command thread's CPU time (55% of its samples on the S25 Ultra, on a fast core), for the
+        // same wait.
+        for (u32 spins = 0; spins < 4096 && consumed.load(std::memory_order_acquire) != head;
+             ++spins) {
+            COMMON_CPU_RELAX();
         }
+        while (true) {
+            drain_waiting.store(true, std::memory_order_seq_cst);
+            const u32 word = drain_word.load(std::memory_order_seq_cst);
+            if (consumed.load(std::memory_order_seq_cst) == head) {
+                break;
+            }
+            // Straight to the kernel: std::atomic::wait first polls the clock for tens of
+            // microseconds (clock_gettime was most of what was left of this wait).
+#ifdef __linux__
+            syscall(SYS_futex, reinterpret_cast<u32*>(&drain_word), FUTEX_WAIT_PRIVATE, word,
+                    nullptr, nullptr, 0);
+#else
+            drain_word.wait(word, std::memory_order_seq_cst);
+#endif
+        }
+        drain_waiting.store(false, std::memory_order_relaxed);
         const u64 waited = Common::FencedRDTSC() - start;
         drain_cycles += waited;
         cycles_by_reason[slot] += waited;
@@ -158,7 +192,7 @@ private:
     }
 
     void Run(std::stop_token stop) {
-        Common::SetCurrentThreadName("spartanport:DrawRec");
+        Common::SetCurrentThreadName("sp:DrawRecord"); // 15-char limit: distinct from the prep threads
         on_stage_b = true;
         stage_b_tid.store(static_cast<u32>(gettid()), std::memory_order_release);
         u64 at = 0;
@@ -186,7 +220,14 @@ private:
                         sleeping.store(true, std::memory_order_seq_cst);
                         if (published.load(std::memory_order_seq_cst) == at &&
                             !stop.stop_requested()) {
+                            // Straight to the kernel, like Drain: std::atomic::wait polls the
+                            // clock first.
+#ifdef __linux__
+                            syscall(SYS_futex, reinterpret_cast<u32*>(&wake), FUTEX_WAIT_PRIVATE,
+                                    seen, nullptr, nullptr, 0);
+#else
                             wake.wait(seen, std::memory_order_seq_cst);
+#endif
                         }
                         sleeping.store(false, std::memory_order_relaxed);
                     }
@@ -197,6 +238,7 @@ private:
             if (header->size == 0) {
                 at += Capacity - at % Capacity;
                 consumed.store(at, std::memory_order_release);
+                WakeDrain();
                 continue;
             }
             const u64 start = Common::FencedRDTSC();
@@ -204,6 +246,7 @@ private:
             busy_cycles.fetch_add(Common::FencedRDTSC() - start, std::memory_order_relaxed);
             at += header->size;
             consumed.store(at, std::memory_order_release);
+            WakeDrain();
         }
     }
 
@@ -215,6 +258,21 @@ private:
     u32 pending_size = 0;
     alignas(64) std::atomic<u64> published{0};
     alignas(64) std::atomic<u64> consumed{0};
+    /// spartanport: stage A sleeps in Drain (consumed.wait); stage B wakes it only then.
+    std::atomic<bool> drain_waiting{false};
+    std::atomic<u32> drain_word{0}; ///< futex word: bumped for each wake
+    void WakeDrain() noexcept {
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        if (drain_waiting.load(std::memory_order_relaxed)) {
+            drain_word.fetch_add(1, std::memory_order_seq_cst);
+#ifdef __linux__
+            syscall(SYS_futex, reinterpret_cast<u32*>(&drain_word), FUTEX_WAKE_PRIVATE, INT32_MAX,
+                    nullptr, nullptr, 0);
+#else
+            drain_word.notify_all();
+#endif
+        }
+    }
     alignas(64) std::atomic<u32> wake{0};
     std::atomic<bool> sleeping{false};
     std::atomic<u32> stage_b_tid{0};

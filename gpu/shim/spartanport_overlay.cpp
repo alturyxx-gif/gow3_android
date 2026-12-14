@@ -537,11 +537,18 @@ void ImageTab() {
         ImGui::EndDisabled();
         ImGui::EndTable();
     }
-    Separator("Lighting");
-    if (BeginRows("##lighting")) {
+    Separator("Experimental");
+    if (BeginRows("##experimental")) {
         CheckRow("CPU light probes (experimental)", s.cpu_light_probes,
                  "Computes the game's small lighting probes on the CPU instead of ~14 GPU jobs and "
                  "readbacks per frame. Live: compare the lighting and FPS on and off.");
+        ChoiceRow("Texture detail", s.texture_quality, SpartanSettings::TextureQualityNames, nullptr,
+                  SpartanSettings::TextureQualityCount,
+                  "Reads the game's textures one to three sizes smaller: less GPU memory traffic "
+                  "(power, heat) for a softer picture. Live: compare the look and the GPU load.");
+        CheckRow("Draw straight to the screen buffer (experimental)", s.direct_present,
+                 "The last pass of each frame draws into the buffer the screen shows instead of "
+                 "into a copy that is then copied there. Live: watch for stutter or black frames.");
         ImGui::EndTable();
     }
     Separator("Upscaling (applied on restart)");

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <boost/container/static_vector.hpp>
@@ -20,6 +21,7 @@
 #include "video_core/renderer_vulkan/vk_platform.h"
 
 #include <vk_mem_alloc.h>
+#include <vulkan/vulkan_format_traits.hpp>
 
 namespace Vulkan {
 
@@ -183,6 +185,7 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
 
     available_extensions = GetSupportedExtensions(physical_device);
     format_properties = GetFormatProperties(physical_device);
+    BuildViewFormatLists();
     properties = physical_device.getProperties();
     memory_properties = physical_device.getMemoryProperties();
     CollectDeviceParameters();
@@ -1002,6 +1005,45 @@ vk::FormatFeatureFlags2 Instance::GetFormatFeatureFlags(vk::Format format) const
     }
 
     return it->second.optimalTilingFeatures | it->second.bufferFeatures;
+}
+
+static bool ViewFormatListExcluded(vk::Format format) {
+    return format == vk::Format::eUndefined || vk::isCompressed(format) ||
+           vk::componentCount(format) == 0 || format == vk::Format::eE5B9G9R9UfloatPack32 ||
+           format == vk::Format::eR64Uint || format == vk::Format::eR64Sint ||
+           format == vk::Format::eD16Unorm || format == vk::Format::eD32Sfloat ||
+           format == vk::Format::eX8D24UnormPack32 || format == vk::Format::eS8Uint ||
+           format == vk::Format::eD16UnormS8Uint || format == vk::Format::eD24UnormS8Uint ||
+           format == vk::Format::eD32SfloatS8Uint;
+}
+
+void Instance::BuildViewFormatLists() {
+    view_format_lists.clear();
+    for (const auto& [format, props] : format_properties) {
+        if (ViewFormatListExcluded(format) || !props.optimalTilingFeatures) {
+            continue;
+        }
+        view_format_lists[vk::compatibilityClass(format)].formats.push_back(format);
+    }
+    for (auto& [cls, list] : view_format_lists) {
+        std::ranges::sort(list.formats);
+        list.info = vk::ImageFormatListCreateInfo{
+            .viewFormatCount = static_cast<u32>(list.formats.size()),
+            .pViewFormats = list.formats.data(),
+        };
+    }
+}
+
+const vk::ImageFormatListCreateInfo* Instance::GetViewFormatList(vk::Format format) const {
+    if (ViewFormatListExcluded(format)) {
+        return nullptr;
+    }
+    const auto it = view_format_lists.find(vk::compatibilityClass(format));
+    if (it == view_format_lists.end() ||
+        !std::ranges::binary_search(it->second.formats, format)) {
+        return nullptr;
+    }
+    return &it->second.info;
 }
 
 bool Instance::IsFormatSupported(const vk::Format format,

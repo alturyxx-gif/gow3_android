@@ -111,6 +111,17 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_anisotropy,
         ),
         LaunchParam(
+            key = "texture_quality", labelRes = R.string.param_texture_quality, category = LaunchCategory.GRAPHICS,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_texq_high),
+                LaunchOption("1", R.string.param_option_texq_medium),
+                LaunchOption("2", R.string.param_option_texq_low),
+                LaunchOption("3", R.string.param_option_texq_very_low),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_texture_quality,
+        ),
+        LaunchParam(
             // gport: the display's RCAS sharpening (gow3.ini rcas, the engine's SpartanSettings::rcas,
             // on by default). The upscaler's own sharpening (sharpen/sharpness) has no effect on
             // Android, where the upscaler stays off: these rows took its place.
@@ -262,8 +273,46 @@ internal object LaunchParams {
                 LaunchOption("0", R.string.param_option_off),
                 LaunchOption("1", R.string.param_option_on),
             ),
-            defaultValue = "0",
+            defaultValue = "1",
             descriptionRes = R.string.param_desc_cpu_light_probes,
+        ),
+        LaunchParam(
+            key = "direct_present", labelRes = R.string.param_direct_present, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_direct_present,
+        ),
+        LaunchParam(
+            key = "fb_compression", labelRes = R.string.param_fb_compression, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_fb_compression,
+        ),
+        LaunchParam(
+            key = "srgb_views", labelRes = R.string.param_srgb_views, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_srgb_views,
+        ),
+        LaunchParam(
+            key = "prep_workers", labelRes = R.string.param_prep_workers, category = LaunchCategory.PERFORMANCE,
+            options = listOf(
+                LaunchOption("auto", R.string.param_option_prep_auto),
+                LaunchOption("1", R.string.param_option_prep_1),
+                LaunchOption("2", R.string.param_option_prep_2),
+                LaunchOption("3", R.string.param_option_prep_3),
+            ),
+            defaultValue = "auto",
+            descriptionRes = R.string.param_desc_prep_workers,
         ),
         LaunchParam(
             key = "jit_disk_cache", labelRes = R.string.param_jit_disk_cache, category = LaunchCategory.PERFORMANCE,

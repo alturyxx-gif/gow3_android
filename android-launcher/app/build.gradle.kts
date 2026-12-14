@@ -22,8 +22,8 @@ android {
         applicationId = "com.spartanport.android"
         minSdk = 28
         targetSdk = 28
-        versionCode = 3000020
-        versionName = "3.0.0-bionic-v20"
+        versionCode = 3000034
+        versionName = "3.0.0-bionic-v34"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -54,6 +54,9 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
+            // gport: GOW3_DEBUGGABLE=1 (build_release_apk.sh): a local test build that adb can read
+            // (run-as for the game log, simpleperf). Same key: installs over the normal build.
+            isDebuggable = project.findProperty("gow3Debuggable") == "true"
             optimization {
                 enable = false
             }

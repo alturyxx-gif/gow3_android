@@ -148,6 +148,10 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.rcas = i != 0;
     } else if (key == "depth_of_field") {
         v.depth_of_field = i != 0;
+    } else if (key == "direct_present") {
+        v.direct_present = i != 0;
+    } else if (key == "alias_collapse") {
+        v.alias_collapse = i != 0;
     } else if (key == "cpu_light_probes") {
         v.cpu_light_probes = i != 0;
     } else if (key == "rcas_strength") {
@@ -575,6 +579,8 @@ void Save() {
                  int(v.restart_unconfirmed.load()));
     std::fprintf(file, "auto_safe_fps=%d\n", int(v.auto_safe_fps.load()));
     std::fprintf(file, "cpu_light_probes=%d\n", int(v.cpu_light_probes.load()));
+    std::fprintf(file, "alias_collapse=%d\n", int(v.alias_collapse.load()));
+    std::fprintf(file, "direct_present=%d\n", int(v.direct_present.load()));
     std::fprintf(file, "anisotropy=%d\nvibration=%d\nmenu_confirm_swap=%d\nmouse_prompt_distance=%d\nmouse_lock=%d\nmouse_aim_style=%d\n"
                        "mouse_aim_sensitivity=%d\n",
                  v.anisotropy.load(), v.vibration.load(), v.menu_confirm_swap.load(), v.mouse_prompt_distance.load(), int(v.mouse_lock.load()),

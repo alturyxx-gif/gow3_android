@@ -49,6 +49,7 @@ struct ImageSpecialization {
     bool is_storage = false;
     bool is_cube = false;
     bool is_srgb = false;
+    bool srgb_view = false; ///< spartanport: bound through an sRGB view (ImageResource::UsesSrgbView)
     AmdGpu::CompMapping dst_select{};
     AmdGpu::NumberConversion num_conversion{};
     // FIXME any pipeline cache changes needed?
@@ -140,6 +141,9 @@ struct StageSpecialization {
                              spec.dst_select = sharp.DstSelect();
                          } else {
                              spec.is_srgb = sharp.GetNumberFmt() == AmdGpu::NumberFormat::Srgb;
+                             spec.srgb_view =
+                                 desc.UsesSrgbView() &&
+                                 HasSrgbView(sharp.GetDataFmt(), sharp.GetNumberFmt());
                          }
                          spec.num_conversion = sharp.GetNumberConversion();
                          spec.num_bindings = desc.NumBindings(*info);

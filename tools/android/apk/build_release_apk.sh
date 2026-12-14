@@ -31,7 +31,8 @@ out=out/bionic
 bash tools/android/stage_runtime.sh
 
 "$root/android-launcher/gradlew" -p "$root/android-launcher" \
-    :app:mergeReleaseJniLibFolders :app:assembleRelease --rerun-tasks
+    :app:mergeReleaseJniLibFolders :app:assembleRelease --rerun-tasks \
+    ${GOW3_DEBUGGABLE:+-Pgow3Debuggable=true}
 unsigned="$root/android-launcher/app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk"
 [[ -f $unsigned ]] || { echo "build_release_apk: release APK was not generated: $unsigned" >&2; exit 1; }
 
@@ -73,7 +74,7 @@ mkdir -p out/release
 "$bt/apksigner" verify --verbose "$apk" >/dev/null
 "$bt/aapt" dump badging "$apk" | grep -F com.spartanport.android >/dev/null
 unzip -l "$apk" | grep -F lib/arm64-v8a/libgow3 >/dev/null
-python3 tools/android/apk/validate_release_apk.py "$apk" --aapt "$bt/aapt" \
+python3 tools/android/apk/validate_release_apk.py "$apk" --aapt "$bt/aapt" ${GOW3_DEBUGGABLE:+--allow-debuggable} \
     --manifest tools/android/runtime/runtime-manifest.bionic.json
 (cd out/release && if command -v sha256sum >/dev/null; then
     sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256"

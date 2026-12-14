@@ -41,9 +41,9 @@
 
 namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
-static constexpr u32 ShaderBinaryVersion = 7u; // spartanport: interpolated integer fix (Pascal)
-static constexpr u32 ShaderMetaVersion = 7u; // spartanport: ImageResource::needs_native
-static constexpr u32 PipelineKeyVersion = 5u; // spartanport: Info layout (ImageResource::needs_native)
+static constexpr u32 ShaderBinaryVersion = 8u; // spartanport: force_degamma through sRGB views
+static constexpr u32 ShaderMetaVersion = 8u; // spartanport: ImageResource::degamma_sampled
+static constexpr u32 PipelineKeyVersion = 6u; // spartanport: Info layout (ImageResource::degamma_sampled)
 } // namespace Serialization
 
 namespace Vulkan {
@@ -52,10 +52,12 @@ namespace {
 // spartanport: the test knobs that change recompiled SPIR-V (SPARTAN_LIGHTING_TEST=dref,
 // SPARTAN_AMD_PATHS_OFF=shaderext) get their own shader binary cache version.
 u32 CurrentShaderBinaryVersion() {
+    // SPARTAN_SRGB_VIEWS=0 translates force_degamma samples differently: its own cache.
     return LightingTest::ShaderBinaryVersion(
-        Serialization::ShaderBinaryVersion,
-        LightingTest::ShaderBinarySalt(LightingTest::Current().dref,
-                                       AmdPathsOff::Current().shaderext));
+               Serialization::ShaderBinaryVersion,
+               LightingTest::ShaderBinarySalt(LightingTest::Current().dref,
+                                              AmdPathsOff::Current().shaderext)) ^
+           (Shader::SrgbViewsEnabled() ? 0u : 0x4000u);
 }
 } // namespace
 

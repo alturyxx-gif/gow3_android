@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <cstdio>
+#include <span>
+#include <set>
+#include <mutex>
 #include "common/logging/log.h"
 #include "shader_recompiler/resource.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
@@ -53,6 +58,10 @@ ImageViewInfo::ImageViewInfo(const AmdGpu::Image& image, const Shader::ImageReso
     auto nfmt = image.GetNumberFmt();
     if (is_storage && nfmt == AmdGpu::NumberFormat::Srgb) {
         nfmt = AmdGpu::NumberFormat::Unorm;
+    }
+    // spartanport: the shader left the force_degamma decode to the texture unit.
+    if (desc.UsesSrgbView() && Shader::HasSrgbView(dfmt, nfmt)) {
+        nfmt = AmdGpu::NumberFormat::Srgb;
     }
     format = Vulkan::LiverpoolToVK::SurfaceFormat(dfmt, nfmt);
     if (desc.is_depth) {
@@ -139,6 +148,25 @@ ImageView::ImageView(const Vulkan::Instance& instance, const ImageViewInfo& info
             break;
         default:
             break;
+        }
+    }
+
+    // spartanport: an image created with a view format list (SPARTAN_UBWC) may only be viewed in
+    // the listed formats. Report any other, once per pair: it would read compressed data in a
+    // format the driver did not plan for.
+    if (const auto* list = static_cast<const vk::ImageFormatListCreateInfo*>(
+            image.backing->image.image_ci.pNext)) {
+        const auto view_format = instance.GetSupportedFormat(format, image.format_features);
+        const std::span<const vk::Format> listed{list->pViewFormats, list->viewFormatCount};
+        if (std::ranges::find(listed, view_format) == listed.end()) {
+            static std::mutex mutex;
+            static std::set<std::pair<vk::Format, vk::Format>> reported;
+            std::scoped_lock lock{mutex};
+            if (reported.emplace(image.backing->image.image_ci.format, view_format).second) {
+                std::printf("Framebuffer compression: %s image viewed as unlisted %s\n",
+                             vk::to_string(image.backing->image.image_ci.format).c_str(),
+                             vk::to_string(view_format).c_str());
+            }
         }
     }
 

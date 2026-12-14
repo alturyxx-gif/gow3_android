@@ -336,6 +336,7 @@ void Swapchain::HandleRelease(SpartanPresent::Release& release) {
 }
 
 bool Swapchain::AcquireNextImage() {
+    std::scoped_lock lock{acquire_mutex};
     if (zero_extent || buffers.empty()) {
         needs_recreation = true;
         return false;
@@ -371,6 +372,48 @@ bool Swapchain::AcquireNextImage() {
     free_queue.pop_front();
     ImportAcquire(image_index);
     return !needs_recreation;
+}
+
+std::optional<u32> Swapchain::TryAcquireReadyImage() {
+    std::unique_lock lock{acquire_mutex, std::try_to_lock};
+    if (!lock.owns_lock() || zero_extent || buffers.empty() || needs_recreation) {
+        return std::nullopt;
+    }
+    SpartanPresent::Release release;
+    while (client.Connected()) {
+        const int got = client.WaitRelease(release, 0);
+        if (got < 0) {
+            PeerGone();
+        }
+        if (got == 0) {
+            break;
+        }
+        HandleRelease(release);
+    }
+    if (free_queue.empty()) {
+        return std::nullopt;
+    }
+    const u32 index = free_queue.front();
+    Buffer& buffer = buffers[index];
+    // Only a buffer the display has let go of: waiting for it would hold up the GPU work of the
+    // whole frame submitted with the pass that draws into it.
+    if (buffer.release_fd >= 0) {
+        if (!WaitSyncFile(buffer.release_fd, 0)) {
+            return std::nullopt;
+        }
+        close(buffer.release_fd);
+        buffer.release_fd = -1;
+    }
+    buffer.acquire_imported = false;
+    free_queue.pop_front();
+    return index;
+}
+
+void Swapchain::ReturnImage(u32 index, u32 buffer_generation) {
+    std::scoped_lock lock{acquire_mutex};
+    if (buffer_generation == generation && index < buffers.size()) {
+        free_queue.push_front(index); // its release fence was consumed: no wait needed
+    }
 }
 
 void Swapchain::ImportAcquire(u32 index) {
@@ -461,6 +504,7 @@ bool Swapchain::Present() {
         // The buffer is the app's until its release.
     } else {
         // Nobody shows it: the sync file is dropped, the buffer is free at once.
+        std::scoped_lock lock{acquire_mutex};
         free_queue.push_back(image_index);
         buffers[image_index].release_fd = -1;
     }

@@ -1165,11 +1165,27 @@ int runtime_memory_write_backing(uintptr_t address, const void *data, uint64_t s
  * GPU's upload copy threads would otherwise fault on read-protected pages and wait for the GPU
  * thread, which waits for them. Gaps and reserved ranges read as zeros; the read lock holds
  * the mappings stable while copying. */
+typedef struct { uint64_t generation; uintptr_t start, end; int kind; uint64_t phys; } CachedRegion;
+static const CachedRegion *cached_region(uintptr_t address);
+static void cache_region(size_t i);
 void runtime_memory_read_backing(uintptr_t address, void *data, uint64_t size) {
     if (!size) return;
     unsigned char *out=data;
     if (size>UINTPTR_MAX-address) { memset(out,0,size); return; }
+    /* spartanport: lock-free when the whole range lies in one region this thread looked up at the
+     * current table generation (the GPU's per-draw constant copies and the copy threads' stream
+     * copies: the read lock was a quarter of their time on the S25 Ultra). The backing stays
+     * mapped, so a copy that races a table change is only stale: the generation check redoes it
+     * under the lock. */
+    const uint64_t generation=__atomic_load_n(&table_generation,__ATOMIC_ACQUIRE);
+    const CachedRegion *c=cached_region(address);
+    if (c && c->kind!=KIND_RESERVED && size<=c->end-address) {
+        memcpy(out,backing_base+c->phys+(address-c->start),size);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&table_generation,__ATOMIC_ACQUIRE)==generation) return;
+    }
     read_lock();
+    cache_region(vma_index(address));
     for (uintptr_t at=address, end=address+size; at<end;) {
         size_t i=vma_index(at);
         if (i==vma_count) { memset(out+(at-address),0,end-at); break; }
@@ -1188,7 +1204,6 @@ void runtime_memory_read_backing(uintptr_t address, void *data, uint64_t size) {
 }
 /* Per-thread cache of recently found regions for the GPU's per-draw queries:
  * entries hold for as long as the table generation they were read at. */
-typedef struct { uint64_t generation; uintptr_t start, end; int kind; } CachedRegion;
 static __thread CachedRegion region_cache[8];
 static __thread unsigned region_cache_next;
 static const CachedRegion *cached_region(uintptr_t address) {
@@ -1204,7 +1219,7 @@ static const CachedRegion *cached_region(uintptr_t address) {
 static void cache_region(size_t i) {
     uint64_t generation=__atomic_load_n(&table_generation,__ATOMIC_ACQUIRE);
     if (i==vma_count || (generation & 1)) return;
-    region_cache[region_cache_next++ % 8]=(CachedRegion){generation,vmas[i].start,vmas[i].end,vmas[i].kind};
+    region_cache[region_cache_next++ % 8]=(CachedRegion){generation,vmas[i].start,vmas[i].end,vmas[i].kind,vmas[i].phys};
 }
 /* Mapped length from address, up to size, across adjacent mappings. */
 uint64_t runtime_memory_clamp(uintptr_t address, uint64_t size) {

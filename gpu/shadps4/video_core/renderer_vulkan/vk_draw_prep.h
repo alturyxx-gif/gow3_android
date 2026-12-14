@@ -115,13 +115,20 @@ public:
 
     /// GPU thread: counts whether a prepared draw was used; prints every 5 s (SPARTAN_FRAME_STATS).
     void Count(bool used);
+    /// GPU thread: why a prepared draw was not used (printed with Count's line).
+    enum MissReason : u32 { MissPending, MissUnavailable, MissChecksum, MissOther, MissReasons };
+    void CountMiss(MissReason reason) {
+        ++misses[reason];
+    }
 
     struct Submission {
         u64 seq{};
         std::vector<u32> commands;
         std::unique_ptr<PreparedDraw[]> draws;
         u32 num_draws{};
+        u32 draws_capacity{}; ///< spartanport: `draws` is kept when the submission is reused
         std::vector<std::unique_ptr<u32[]>> flat_chunks; ///< from the claiming worker
+        std::vector<u32> flat_chunk_words;               ///< size of each flat chunk
         u64 start_checksum{}, end_checksum{}; ///< set by the scanner
         AmdGpu::RegDelta delta;                ///< registers written, values at the end
         std::atomic<bool> scanned{false};
@@ -149,6 +156,11 @@ private:
     std::condition_variable_any cv;
     std::deque<std::shared_ptr<Submission>> submissions; ///< ordered by seq
     std::atomic<u64> gpu_seq{0};
+    /// spartanport: the GPU thread's next draw in buffer `gpu_seq`. A worker on that buffer skips
+    /// the draws before it (plus a lead): it prepared draws the GPU thread had already done the
+    /// slow way, and never got ahead (at a 60 FPS cap the GPU thread starts each buffer at once;
+    /// 64% of draws missed at 540p on the S25 Ultra).
+    std::atomic<u32> gpu_draw{0};
     std::shared_ptr<Submission> current;
 
 public:
@@ -161,6 +173,8 @@ public:
 private:
     u32 current_draw = 0;
     u64 used = 0, unused = 0;
+    std::array<u64, MissReasons> misses{};
+    std::atomic<u64> skipped{0}; ///< workers: draws skipped because the GPU thread had passed them
     u32 worker_count = 0; ///< fixed before the worker threads start
     std::jthread scanner;
     std::vector<std::jthread> workers;

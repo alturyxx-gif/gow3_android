@@ -44,8 +44,21 @@ export SPARTAN_PRESENT_SOCKET="${GOW3_PRESENT_SOCKET:-$files/gow3present.sock}"
 # upscaler is off, the usual case on a phone).
 output=$(setting output_res)
 case $output in 1920x1080|1600x900|1280x720|960x540|854x480) ;; *) output=1280x720 ;; esac
+# Without an upscaler (upscaler off, FSR 1 off) the display buffers take the scene's size and the
+# phone's display hardware scales them to the screen (gow3present: SurfaceControl geometry). A
+# 1080p buffer for a 540p scene made the post-process pass shade four times the pixels (0.48 ms of
+# GPU per frame at 540p on the S25 Ultra) only to upscale what the display scales for free.
+if [ "$(setting upscaler)" = off ] && [ "$(setting fsr1)" != 1 ]; then
+    case "$(setting render_resolution)" in
+        480p) output=854x480 ;; 540p) output=960x540 ;; 720p) output=1280x720 ;; 900p) output=1600x900 ;;
+    esac
+fi
 export SPARTAN_SCREEN_W="${GOW3_SCREEN_W:-${output%x*}}" SPARTAN_SCREEN_H="${GOW3_SCREEN_H:-${output#*x}}"
 export SPARTAN_FULLSCREEN=1
+# Profile-guided optimization: an instrumented GPU library (SPARTAN_PGO=generate) writes its
+# counters here every 30 s; other builds ignore it.
+export SPARTAN_PGO_FILE="$files/gow3data/pgo/gpu-%m.profraw"
+mkdir -p "$files/gow3data/pgo" 2>/dev/null
 # VSync (vsync=1): the app shows every frame for at least one refresh, in order; 0: the newest frame
 # wins. The app reads the choice from the HELLO message (gow3_present_proto.h).
 if [ "$(setting vsync)" = 1 ]; then export SPARTAN_VSYNC=1; else export SPARTAN_VSYNC=0; fi
@@ -119,6 +132,20 @@ fi
 # write-protection (gpu/shadps4/video_core/page_manager.cpp) instead of mprotect and SIGSEGV.
 # Experimental: falls back to signals if the kernel refuses userfaultfd.
 [ "$(setting uffd_tracking)" = 1 ] && export SPARTAN_UFFD=1
+# prep_workers (gow3.ini): draw preparation threads (vk_draw_prep.cpp); auto (unset) = half the cores.
+# fb_compression=1 (gow3.ini): view format lists on the engine's images, so Turnip keeps UBWC
+# compression on render targets and uncompressed textures (image.cpp).
+[ "$(setting fb_compression)" = 1 ] && export SPARTAN_UBWC=1
+# srgb_views=1 (gow3.ini): force_degamma samples decode through sRGB views (resource.h).
+[ "$(setting srgb_views)" = 1 ] || export SPARTAN_SRGB_VIEWS=0
+# tu_debug / ir3_debug (gow3.ini, not in the app): Turnip's TU_DEBUG and its shader compiler's
+# IR3_SHADER_DEBUG flags for a test run, e.g. tu_debug=perf, ir3_debug=disasm.
+[ -n "$(setting tu_debug)" ] && export TU_DEBUG="$(setting tu_debug)"
+[ -n "$(setting ir3_debug)" ] && export IR3_SHADER_DEBUG="$(setting ir3_debug)"
+# dump_shaders=1 (gow3.ini, not in the app): the game's shaders and their SPIR-V translations,
+# saved as they are built (pipeline_cache.cpp DumpShader).
+[ "$(setting dump_shaders)" = 1 ] && export SPARTAN_DUMP_SHADERS=1
+case "$(setting prep_workers)" in 1|2|3) export SPARTAN_PREP_WORKERS="$(setting prep_workers)" ;; esac
 # jit_disk_cache (gow3.ini): 1 keeps FEX's translated blocks of the game's code in
 # $HOME/.cache/fex-emu/DiskCache for the next start (blocks found by a hash of their x86 bytes,
 # so a patch or update misses instead of running stale code). Experimental, off by default.

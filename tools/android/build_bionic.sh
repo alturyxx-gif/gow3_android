@@ -106,6 +106,10 @@ gpu_opt="-O3 -g -DNDEBUG"
 if [[ -f $out/gpu/CMakeCache.txt ]] && ! grep -qF -- "CMAKE_CXX_FLAGS_RELWITHDEBINFO:STRING=$gpu_opt" "$out/gpu/CMakeCache.txt"; then
     rm -f "$out/gpu/CMakeCache.txt"
 fi
+# A different PGO mode (off, generate, use) needs a new configure: the cache keeps the old one.
+if [[ -f $out/gpu/CMakeCache.txt ]] && ! grep -qx -- "SPARTAN_PGO:STRING=${SPARTAN_PGO:-off}" "$out/gpu/CMakeCache.txt"; then
+    rm -f "$out/gpu/CMakeCache.txt"
+fi
 # The conda environment must not be in FIND_ROOT_PATH/PREFIX_PATH (its x86-64 libm/libatomic):
 # the header-only packages come through their *_DIR below.
 if [[ ! -f $out/gpu/CMakeCache.txt ]]; then

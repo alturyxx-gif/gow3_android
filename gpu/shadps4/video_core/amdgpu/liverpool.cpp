@@ -135,9 +135,30 @@ void Liverpool::Process(std::stop_token stoken) {
 
         curr_qid = -1;
 
+        // spartanport: a submission waiting on memory (WAIT_REG_MEM on a label the game or a GPU
+        // fence writes, semaphores, CE/DE counters) yields, and this loop resumed it again at once:
+        // at a 60 FPS cap the thread spun on the queue mutexes until the game's next frame (86%
+        // of a core at 540p on the S25 Ultra, a third of it in mutex lock/unlock). Once a whole
+        // round over the queues has decoded no packet, it spins a little more, then sleeps
+        // (20 us doubling to 200 us); a new submission or command ends the sleep.
+        u32 idle_rounds = 0;
+        u64 round_start_packets = packets_decoded;
         while (num_submits || num_commands) {
             ProcessCommands();
 
+            if (curr_qid + 1 >= static_cast<s32>(num_mapped_queues)) {
+                if (packets_decoded != round_start_packets) {
+                    idle_rounds = 0;
+                } else if (++idle_rounds > 64) {
+                    const auto shift = std::min<u32>((idle_rounds - 64) / 8, 3);
+                    const auto submits = num_submits.load();
+                    std::unique_lock lk{submit_mutex};
+                    submit_cv.wait_for(lk, std::chrono::microseconds{20u << shift}, [&] {
+                        return num_commands != 0 || num_submits != submits;
+                    });
+                }
+                round_start_packets = packets_decoded;
+            }
             curr_qid = (curr_qid + 1) % num_mapped_queues;
 
             auto& queue = mapped_queues[curr_qid];
@@ -467,6 +488,7 @@ Liverpool::Task Liverpool::ProcessCeUpdate(std::span<const u32> ccb) {
 
     while (!ccb.empty()) {
         ProcessCommands();
+        ++packets_decoded;
 
         const auto* header = reinterpret_cast<const PM4Header*>(ccb.data());
         const u32 type = header->type;
@@ -798,6 +820,7 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
     const auto base_addr = reinterpret_cast<uintptr_t>(dcb.data());
     while (!dcb.empty()) {
         ProcessCommands();
+        ++packets_decoded;
 
         const auto* header = reinterpret_cast<const PM4Header*>(dcb.data());
         const u32 type = header->type;
@@ -1462,6 +1485,7 @@ Liverpool::Task Liverpool::ProcessCompute(std::span<const u32> acb, u32 vqid) {
     size_t acb_size = acb.size_bytes();
     while (!acb.empty()) {
         ProcessCommands();
+        ++packets_decoded;
         if (rasterizer) {
             rasterizer->DrainDrawPipe(Vulkan::DrawPipe::ReasonCompute); // spartanport: compute work uses the caches
         }

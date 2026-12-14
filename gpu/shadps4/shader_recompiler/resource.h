@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdlib>
 #include "common/types.h"
 #include "shader_recompiler/ir/type.h"
 #include "video_core/amdgpu/resource.h"
@@ -112,6 +113,32 @@ enum class MipStorageFallbackMode : u16 {
     ConstantIndex,
 };
 
+/// spartanport: SPARTAN_SRGB_VIEWS=0 keeps the shader-side force_degamma decode (A/B test).
+[[nodiscard]] inline bool SrgbViewsEnabled() noexcept {
+    static const bool enabled = [] {
+        const char* env = std::getenv("SPARTAN_SRGB_VIEWS");
+        return !(env && env[0] == '0');
+    }();
+    return enabled;
+}
+
+/// spartanport: UNORM formats whose sRGB variant every Vulkan driver with BC support can sample.
+[[nodiscard]] constexpr bool HasSrgbView(AmdGpu::DataFormat dfmt, AmdGpu::NumberFormat nfmt) noexcept {
+    if (nfmt != AmdGpu::NumberFormat::Unorm) {
+        return false;
+    }
+    switch (dfmt) {
+    case AmdGpu::DataFormat::Format8_8_8_8:
+    case AmdGpu::DataFormat::FormatBc1:
+    case AmdGpu::DataFormat::FormatBc2:
+    case AmdGpu::DataFormat::FormatBc3:
+    case AmdGpu::DataFormat::FormatBc7:
+        return true;
+    default:
+        return false;
+    }
+}
+
 struct ImageResource {
     SharpFetch<AmdGpu::Image> sharp_fetch{};
     bool is_depth{};
@@ -122,9 +149,19 @@ struct ImageResource {
     /// spartanport: read other than by normalized sampling without offsets (texel loads, size
     /// queries, offsets): needs the native-size image, not a reduced scene proxy.
     bool needs_native{};
+    /// spartanport: sampled with a force_degamma sampler (sRGB decode of a UNORM texture), and
+    /// otherwise only sampled the same way: bound through an sRGB view, so the texture unit
+    /// decodes it (before filtering, as the PS4 does) instead of three pow() per texel in the shader.
+    bool degamma_sampled{};
+    bool plain_access{};
     u8 constant_mip_index{};
     MipStorageFallbackMode mip_fallback_mode{};
     SharpFetchPostOp post_op{};
+
+    /// The shader skips its degamma math and the image is bound through an sRGB view.
+    [[nodiscard]] bool UsesSrgbView() const noexcept {
+        return degamma_sampled && !plain_access && !is_written && !is_depth;
+    }
 
     constexpr AmdGpu::Image GetSharp(const auto& info) const noexcept {
         AmdGpu::Image image{};

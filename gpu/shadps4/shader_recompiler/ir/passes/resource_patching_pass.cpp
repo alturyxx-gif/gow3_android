@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <optional>
 #include <limits>
 #include "shader_recompiler/info.h"
 #include "shader_recompiler/ir/basic_block.h"
@@ -123,6 +124,8 @@ public:
         image.is_atomic |= desc.is_atomic;
         image.is_written |= desc.is_written;
         image.needs_native |= desc.needs_native;
+        image.degamma_sampled |= desc.degamma_sampled;
+        image.plain_access |= desc.plain_access;
         return index;
     }
 
@@ -315,19 +318,33 @@ void PatchImageSharp(const ResourceDiscovery& resource, Info& info, Descriptors&
         }
     }
 
-    u32 image_binding = descriptors.Add(image_res);
-
-    IR::IREmitter ir{*inst.GetParent(), IR::Block::InstructionList::s_iterator_to(inst)};
-
+    // spartanport: how the texels are read, for the sRGB view (ImageResource::UsesSrgbView): a
+    // sample through a force_degamma sampler of a UNORM format with an sRGB variant, or anything
+    // else that sees the stored values (size queries see neither).
+    std::optional<SamplerResource> sampler_res;
     if (inst.GetOpcode() == IR::Opcode::ImageSampleRaw) {
         auto& lod_prod = resource.sharps[1].post_op_data.lod_prod;
-        const u32 sampler_binding = descriptors.Add(SamplerResource{
+        sampler_res = SamplerResource{
             .sharp_fetch = ConstructSharpFetch<AmdGpu::Sampler>(resource.sharps[1]),
             .post_op = resource.sharps[1].post_op,
             .post_op_tsharp_dw3_off =
                 lod_prod.IsEmpty() ? UNKNOWN_LOCATION : SharpLocationFromSource(lod_prod.Inst()),
             .is_depth = bool(inst_info.is_depth), // true for the _C (compare) opcodes
-        });
+        };
+    }
+    if (opcode != IR::Opcode::ImageQueryDimensions && opcode != IR::Opcode::ImageQueryLod) {
+        const bool degamma = SrgbViewsEnabled() && sampler_res && !inst_info.is_depth &&
+                             sampler_res->GetSharp(info).force_degamma &&
+                             HasSrgbView(image.GetDataFmt(), image.GetNumberFmt());
+        (degamma ? image_res.degamma_sampled : image_res.plain_access) = true;
+    }
+
+    u32 image_binding = descriptors.Add(image_res);
+
+    IR::IREmitter ir{*inst.GetParent(), IR::Block::InstructionList::s_iterator_to(inst)};
+
+    if (sampler_res) {
+        const u32 sampler_binding = descriptors.Add(*sampler_res);
         inst.SetArg(0, ir.Imm32(image_binding | sampler_binding << 16));
     } else {
         inst.SetArg(0, ir.Imm32(image_binding));
@@ -835,7 +852,8 @@ void PatchImageSampleArgs(IR::Inst& inst, Info& info, const ImageResource& image
     }();
 
     auto converted = ApplyReadNumberConversionVec4(ir, texel, image.GetNumberConversion());
-    if (sampler.force_degamma && image.GetNumberFmt() != AmdGpu::NumberFormat::Srgb) {
+    if (sampler.force_degamma && image.GetNumberFmt() != AmdGpu::NumberFormat::Srgb &&
+        !image_res.UsesSrgbView()) {
         converted = ApplyForceDegamma(ir, texel);
     }
     inst.ReplaceUsesWith(converted);

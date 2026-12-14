@@ -283,6 +283,9 @@ private:
     const bool guest_markers_enabled;
     std::jthread process_thread{};
     std::atomic<u32> num_submits{};
+    /// spartanport: packets decoded by the GPU command thread (its own counter, no atomics): a
+    /// round over the queues that decoded none was only polling waits (Process backs off).
+    u64 packets_decoded{};
     /// spartanport: false from a submission until its draws and deferred fences are done (stage A
     /// decrements num_submits once it has decoded a submission, before that). Under
     /// submit_mutex with num_submits.

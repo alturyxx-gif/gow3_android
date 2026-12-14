@@ -1359,6 +1359,11 @@ int main(int argc, char **argv) {
      * pointers stay below 1 TiB anyway; heap pointer tagging (top byte) would still break the
      * guest's 40-bit packing, so it is turned off. */
     mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL,M_HEAP_TAGGING_LEVEL_NONE);
+    /* spartanport: release freed memory to the system after the allocator's delay instead of at
+     * once. Apps get this from the zygote; this executable is started directly, so Scudo returned
+     * pages on every free (madvise) and faulted them back in: ~11% of the GPU command thread on the
+     * S25 Ultra. */
+    mallopt(M_DECAY_TIME,1);
 #else
     mallopt(M_ARENA_MAX,1);
     mallopt(M_MMAP_THRESHOLD,32*1024*1024);

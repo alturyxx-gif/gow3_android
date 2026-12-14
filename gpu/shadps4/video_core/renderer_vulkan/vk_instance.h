@@ -4,7 +4,9 @@
 #pragma once
 
 #include <span>
+#include <string_view>
 #include <unordered_map>
+#include <vector>
 
 #include "video_core/renderer_vulkan/vk_platform.h"
 
@@ -35,6 +37,14 @@ public:
     /// Gets a compatibility format if the format is not supported.
     [[nodiscard]] vk::Format GetSupportedFormat(vk::Format format,
                                                 vk::FormatFeatureFlags2 flags) const;
+
+    /// spartanport: every format an image of this format may be viewed as (the engine's formats
+    /// of the same compatibility class), as a format list to chain into vkCreateImage. Turnip
+    /// keeps UBWC framebuffer compression on a mutable-format image only when it is given such a
+    /// list (tu_image.cc); without one it compresses nothing. Null for formats it would not
+    /// compress anyway (block-compressed, depth/stencil, E5B9G9R9, 64-bit integer). The struct
+    /// lives as long as the instance, so copies of an image create info may keep pointing at it.
+    [[nodiscard]] const vk::ImageFormatListCreateInfo* GetViewFormatList(vk::Format format) const;
 
     /// Returns the Vulkan instance
     vk::Instance GetInstance() const {
@@ -573,6 +583,13 @@ private:
     std::vector<vk::PhysicalDevice> physical_devices;
     std::vector<std::string> available_extensions;
     std::unordered_map<vk::Format, vk::FormatProperties3> format_properties;
+    struct ViewFormatList {
+        std::vector<vk::Format> formats;
+        vk::ImageFormatListCreateInfo info;
+    };
+    /// Keyed by vk::compatibilityClass(); nodes are stable, so the infos' pointers stay valid.
+    std::unordered_map<std::string_view, ViewFormatList> view_format_lists;
+    void BuildViewFormatLists();
     TracyVkCtx profiler_context{};
     u32 queue_family_index{0};
     bool custom_border_color{};

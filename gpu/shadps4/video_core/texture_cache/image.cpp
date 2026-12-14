@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
 #include "spartanport_toggles.h"
 #include <ranges>
 #include "common/assert.h"
@@ -161,7 +164,24 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
 
     constexpr auto tiling = vk::ImageTiling::eOptimal;
     const auto supported_format = instance.GetSupportedFormat(info.pixel_format, format_features);
+    // spartanport: SPARTAN_UBWC=1 (app: Framebuffer compression) names the formats this image may
+    // be viewed as. Turnip drops UBWC compression from every mutable-format image it gets without
+    // such a list, so the game's render targets and uncompressed textures were all stored
+    // uncompressed, at full memory traffic.
+    static const bool ubwc_lists = [] {
+        const char* env = std::getenv("SPARTAN_UBWC");
+        return env && env[0] == '1';
+    }();
+    const vk::ImageFormatListCreateInfo* view_formats =
+        ubwc_lists && !info.props.is_depth ? instance.GetViewFormatList(supported_format) : nullptr;
+    if (ubwc_lists) {
+        static std::once_flag logged;
+        std::call_once(logged, [] {
+            std::printf("Framebuffer compression: on (images get view format lists)\n");
+        });
+    }
     vk::PhysicalDeviceImageFormatInfo2 format_info{
+        .pNext = view_formats,
         .format = supported_format,
         .type = ConvertImageType(info.type),
         .tiling = tiling,
@@ -194,6 +214,7 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
                             : vk::SampleCountFlagBits::e1;
 
     const vk::ImageCreateInfo image_ci = {
+        .pNext = view_formats,
         .flags = flags,
         .imageType = ConvertImageType(info.type),
         .format = supported_format,

@@ -25,6 +25,14 @@ final class PadBridge {
     private final Set<String> virtualKeys = new LinkedHashSet<>();
     /** 映射轴当前按下的目标按钮集:每次 motion 事件全量重算,值回中位即自动释放。 */
     private Set<String> axisKeys = new LinkedHashSet<>();
+    /** motion() 的复用集合:与 axisKeys 交替,手柄每个轴事件不再新建集合。 */
+    private Set<String> axisScratch = new LinkedHashSet<>();
+    /** write() 的复用缓冲与最近写出的内容:内容未变(摇杆抖动、重复事件)时不再写文件。 */
+    private final Set<String> allScratch = new LinkedHashSet<>();
+    private final StringBuilder text = new StringBuilder(128);
+    private String lastWritten;
+    private File temp;
+    private boolean dirsMade;
     private int lx=128, ly=128, rx=128, ry=128, l2, r2, hatX, hatY;
     private int virtualLx=128, virtualLy=128, virtualRx=128, virtualRy=128, virtualL2, virtualR2;
     private boolean virtualLeftActive, virtualRightActive;
@@ -56,6 +64,7 @@ final class PadBridge {
         keys.clear(); lx=ly=rx=ry=128; l2=r2=hatX=hatY=0;
         virtualKeys.clear(); virtualLx=virtualLy=virtualRx=virtualRy=128;
         virtualL2=virtualR2=0; virtualLeftActive=virtualRightActive=false;
+        lastWritten=null;
         if (snapshot==null) { write(); return; }
         File temp=new File(state.getPath()+".tmp");
         try {
@@ -110,11 +119,13 @@ final class PadBridge {
         hatY=Math.round(e.getAxisValue(MotionEvent.AXIS_HAT_Y));
         // 映射轴叠加按钮语义（design D1）:命中映射且越过阈值的轴按下对应 PS 按钮,
         // 模拟量(l2/r2 数值、HAT 方向)照常传递,两类扳机手柄绑定结果一致(spec)。
-        Set<String> pressed=new LinkedHashSet<>();
+        Set<String> pressed=axisScratch;
+        pressed.clear();
         for (int axis:PadMapping.CAPTURABLE_AXES) {
             String target=PadMapping.resolveAxis(mapping,axis,e.getAxisValue(axis));
             if (target!=null) pressed.add(physicalToken(target));
         }
+        axisScratch=axisKeys;
         axisKeys=pressed;
         if (!dialogActive && !queued) { queued=true; handler.postDelayed(() -> { queued=false; write(); },8); }
         return true;
@@ -140,8 +151,10 @@ final class PadBridge {
     }
 
     private void write() {
-        StringBuilder text=new StringBuilder();
-        Set<String> all=new LinkedHashSet<>(keys); all.addAll(virtualKeys); all.addAll(axisKeys);
+        StringBuilder text=this.text;
+        text.setLength(0);
+        Set<String> all=allScratch;
+        all.clear(); all.addAll(keys); all.addAll(virtualKeys); all.addAll(axisKeys);
         int leftTrigger=Math.max(l2,virtualL2), rightTrigger=Math.max(r2,virtualR2);
         for (String key:all) {
             if ((key.equals("l2") && leftTrigger>0) || (key.equals("r2") && rightTrigger>0)) continue;
@@ -158,14 +171,22 @@ final class PadBridge {
             .append(" rx=").append(virtualRightActive ? virtualRx : rx)
             .append(" ry=").append(virtualRightActive ? virtualRy : ry)
             .append(" l2=").append(leftTrigger).append(" r2=").append(rightTrigger).append('\n');
-        File temp=new File(state.getPath()+".tmp");
+        // Same state as the last file written (stick noise inside the dead zone, repeated
+        // events): the runtime already has it. Skips a file create, write and rename.
+        if (lastWritten!=null && lastWritten.contentEquals(text)) return;
+        String line=text.toString();
+        if (temp==null) temp=new File(state.getPath()+".tmp");
         try {
-            state.getParentFile().mkdirs();
+            if (!dirsMade) { state.getParentFile().mkdirs(); dirsMade=true; }
             try (FileOutputStream out=new FileOutputStream(temp)) {
-                out.write(text.toString().getBytes(StandardCharsets.US_ASCII));
+                out.write(line.getBytes(StandardCharsets.US_ASCII));
             }
             if (!temp.renameTo(state)) throw new java.io.IOException("Cannot publish controller state");
-        } catch (java.io.IOException ex) { android.util.Log.e("God of War III", "Controller bridge",ex); }
+            lastWritten=line;
+        } catch (java.io.IOException ex) {
+            lastWritten=null; dirsMade=false;
+            android.util.Log.e("God of War III", "Controller bridge",ex);
+        }
     }
 
     /** 某模拟半轴是否被用户映射(含方向);映射后其默认语义(如 HAT 方向 token)被替换。 */
@@ -203,7 +224,7 @@ final class PadBridge {
     void stopRumble() {
         rumblePolling=false;
         if (rumbleLoop!=null) handler.removeCallbacks(rumbleLoop);
-        rumbleSeen=null;
+        rumbleSeen=null; rumbleStamp=-1;
         if (rumbleVibrator!=null) rumbleVibrator.cancel();
     }
 
@@ -241,8 +262,18 @@ final class PadBridge {
         } catch (NumberFormatException ex) { return new int[]{0,0}; }
     }
 
+    private long rumbleStamp=-1, rumbleLength=-1;
+
     private void pollRumble() {
         if (!rumblePolling) return;
+        // The runtime replaces the file (new mtime) on every request and heartbeat: read it
+        // only when its time or size changed, instead of 25 reads and strings a second.
+        long stamp=rumbleFile.lastModified(), length=rumbleFile.length();
+        if (stamp==rumbleStamp && length==rumbleLength) {
+            handler.postDelayed(rumbleLoop,RUMBLE_POLL_MS);
+            return;
+        }
+        rumbleStamp=stamp; rumbleLength=length;
         String text=null;
         try { text=new String(java.nio.file.Files.readAllBytes(rumbleFile.toPath()),
                               StandardCharsets.US_ASCII); } catch (Exception ignored) { }

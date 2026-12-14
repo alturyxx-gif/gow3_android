@@ -1034,9 +1034,16 @@ void Rasterizer::Draw(bool is_indexed, u32 index_offset, const PreparedDraw* pre
     const GraphicsPipeline* pipeline = pipeline_cache.GetGraphicsPipeline({}, prepared);
     const PreparedDraw* used_prepared = pipeline_cache.UsedPrepared();
     if (prepared) {
-        draw_prep->Count(pipeline != nullptr &&
-                         prepared->state.load(std::memory_order_acquire) == PreparedDraw::Ready &&
-                         prepared->reg_checksum == liverpool->gfx_reg_checksum);
+        const u32 state = prepared->state.load(std::memory_order_acquire);
+        const bool same_regs = prepared->reg_checksum == liverpool->gfx_reg_checksum;
+        const bool hit = pipeline != nullptr && state == PreparedDraw::Ready && same_regs;
+        draw_prep->Count(hit);
+        if (!hit) {
+            draw_prep->CountMiss(state == PreparedDraw::Pending       ? DrawPreparation::MissPending
+                                 : state == PreparedDraw::Unavailable ? DrawPreparation::MissUnavailable
+                                 : !same_regs                         ? DrawPreparation::MissChecksum
+                                                                      : DrawPreparation::MissOther);
+        }
     }
     if (!pipeline) {
         return;
@@ -3948,25 +3955,35 @@ u32 Rasterizer::GetGpuCommandProcessorThreadId() {
 
 namespace Vulkan {
 
+namespace {
+// spartanport: with the GPU profiler on, which render passes lose the Adreno's low-resolution Z
+// (LRZ, early hidden-surface removal). Turnip turns it off for the rest of a pass at a draw that
+// writes depth with an ALWAYS/NOT_EQUAL test, or whose pixel shader writes depth or memory
+// (tu_lrz.cc); every later draw of that pass then shades hidden pixels too.
+struct LrzStat {
+    std::string label;
+    u64 passes = 0;      ///< passes of this label that began
+    u64 lost = 0;        ///< of them, passes where LRZ was lost
+    u64 draw_sum = 0;    ///< draw index (1-based) where it was lost, summed
+    u64 draws_after = 0; ///< draws of the pass after the loss, summed
+    u32 reasons = 0;     ///< 1 depth write + ALWAYS/NOT_EQUAL, 2 PS writes depth, 4 PS writes memory
+};
+std::mutex lrz_mutex;
+std::unordered_map<u64, LrzStat> lrz_stats;
+u64 lrz_key = 0;
+u32 lrz_draw = 0;
+bool lrz_lost = false;
+auto lrz_window = std::chrono::steady_clock::now();
+} // namespace
+
 void Rasterizer::MarkPass(const GraphicsPipeline* pipeline, const RenderState& state) {
     auto* profiler = GpuProfiler::Get();
-    if (!profiler || !scheduler.WillBeginRendering(state)) {
+    if (!profiler) {
         return;
     }
     const auto& vs = pipeline->GetStage(Shader::SwStage::Vertex);
     const auto* ps = pipeline->GetStages()[u32(Shader::SwStage::Fragment)];
-    std::array<u64, AmdGpu::NUM_COLOR_BUFFERS + 6> parts{};
-    parts[0] = state.width | u64(state.height) << 32;
-    parts[1] = vs.pgm_hash;
-    parts[2] = ps ? ps->pgm_hash : 0;
-    parts[3] = db_desc.first ? u64(texture_cache.GetImage(db_desc.first).info.pixel_format) : 0;
-    for (u32 cb = 0; cb < state.num_color_attachments && cb < AmdGpu::NUM_COLOR_BUFFERS; ++cb) {
-        parts[4 + cb] = cb_descs[cb].first
-                            ? u64(texture_cache.GetImage(cb_descs[cb].first).info.pixel_format) + 1
-                            : 0;
-    }
-    const u64 key = XXH3_64bits(parts.data(), sizeof(parts));
-    profiler->Mark(key, [&] {
+    const auto describe = [&] {
         std::string targets;
         for (u32 cb = 0; cb < state.num_color_attachments; ++cb) {
             targets += cb_descs[cb].first
@@ -3980,11 +3997,101 @@ void Rasterizer::MarkPass(const GraphicsPipeline* pipeline, const RenderState& s
                                                texture_cache.GetImage(db_desc.first).info.pixel_format)
                                          : std::string{"-"},
                            vs.pgm_hash, ps ? ps->pgm_hash : 0);
-    });
+    };
+    const bool begins = scheduler.WillBeginRendering(state);
+    if (begins) {
+        std::array<u64, AmdGpu::NUM_COLOR_BUFFERS + 6> parts{};
+        parts[0] = state.width | u64(state.height) << 32;
+        parts[1] = vs.pgm_hash;
+        parts[2] = ps ? ps->pgm_hash : 0;
+        parts[3] = db_desc.first ? u64(texture_cache.GetImage(db_desc.first).info.pixel_format) : 0;
+        for (u32 cb = 0; cb < state.num_color_attachments && cb < AmdGpu::NUM_COLOR_BUFFERS; ++cb) {
+            parts[4 + cb] = cb_descs[cb].first
+                                ? u64(texture_cache.GetImage(cb_descs[cb].first).info.pixel_format) + 1
+                                : 0;
+        }
+        const u64 key = XXH3_64bits(parts.data(), sizeof(parts));
+        profiler->Mark(key, describe);
+        std::scoped_lock lock{lrz_mutex};
+        lrz_key = key;
+        lrz_draw = 0;
+        lrz_lost = false;
+        auto& stat = lrz_stats[key];
+        if (stat.label.empty()) {
+            stat.label = describe();
+        }
+        ++stat.passes;
+    }
+    if (!db_desc.first) {
+        return;
+    }
+    std::scoped_lock lock{lrz_mutex};
+    ++lrz_draw;
+    if (lrz_lost) {
+        ++lrz_stats[lrz_key].draws_after;
+        return;
+    }
+    const auto& regs = Regs();
+    const auto depth_stencil = GetEffectiveDepthStencilState(regs);
+    u32 reasons = 0;
+    if (depth_stencil.depth_test_enable && depth_stencil.depth_write_enable &&
+        !regs.depth_render_control.depth_clear_enable) {
+        const auto op = LiverpoolToVK::CompareOp(regs.depth_control.depth_func);
+        if (op == vk::CompareOp::eAlways || op == vk::CompareOp::eNotEqual) {
+            reasons |= 1;
+        }
+    }
+    if (ps && depth_stencil.depth_test_enable) {
+        if (ps->stores.GetAny(Shader::IR::Attribute::Depth)) {
+            reasons |= 2;
+        }
+        bool writes_memory = ps->has_storage_images;
+        for (const auto& buffer : ps->buffers) {
+            writes_memory |= buffer.is_written;
+        }
+        if (writes_memory) {
+            reasons |= 4;
+        }
+    }
+    if (reasons) {
+        lrz_lost = true;
+        auto& stat = lrz_stats[lrz_key];
+        ++stat.lost;
+        stat.draw_sum += lrz_draw;
+        stat.reasons |= reasons;
+    }
+}
+
+static void PrintLrzStats() {
+    std::scoped_lock lock{lrz_mutex};
+    const auto now = std::chrono::steady_clock::now();
+    if (now - lrz_window < std::chrono::seconds{5}) {
+        return;
+    }
+    lrz_window = now;
+    std::vector<const LrzStat*> lost;
+    for (const auto& [key, stat] : lrz_stats) {
+        if (stat.lost) {
+            lost.push_back(&stat);
+        }
+    }
+    std::ranges::sort(lost, [](const auto* a, const auto* b) { return a->draws_after > b->draws_after; });
+    std::printf("LRZ (early hidden-surface removal) lost, last 5 s: %zu pass labels\n", lost.size());
+    for (const auto* stat : lost) {
+        std::printf("  %llu of %llu passes, at draw %.1f, then %llu draws without it; reasons%s%s%s: %s\n",
+                    (unsigned long long)stat->lost, (unsigned long long)stat->passes,
+                    double(stat->draw_sum) / double(stat->lost),
+                    (unsigned long long)stat->draws_after,
+                    stat->reasons & 1 ? " depth-write+always" : "",
+                    stat->reasons & 2 ? " ps-writes-depth" : "",
+                    stat->reasons & 4 ? " ps-writes-memory" : "", stat->label.c_str());
+    }
+    lrz_stats.clear();
 }
 
 void Rasterizer::NoteFrameStart() {
     if (auto* profiler = GpuProfiler::Get()) {
+        PrintLrzStats();
         profiler->BeginFrame();
     }
     SpartanDiag::FrameTick();

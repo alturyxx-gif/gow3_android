@@ -193,12 +193,31 @@ u32 SpartanDisplayRefreshHz() {
 }
 
 #ifdef SPARTAN_PGO_GENERATE
+#ifdef __clang__
+// Clang (the Android build): IR profiles. SPARTAN_PGO_FILE names the file on the device (the
+// compile-time directory is a host path); %m merges every write into it, so the 30 s writes add up.
+extern "C" int __llvm_profile_write_file(void);
+extern "C" void __llvm_profile_reset_counters(void);
+extern "C" void __llvm_profile_set_filename(const char*);
+static void __gcov_dump(void) {
+    __llvm_profile_write_file();
+}
+static void __gcov_reset(void) {
+    __llvm_profile_reset_counters();
+}
+#else
 extern "C" void __gcov_dump(void);
 extern "C" void __gcov_reset(void);
+#endif
 // Instrumented build (SPARTAN_PGO=generate): the game often ends through _exit (watchdog, guest
 // exit), which skips the profile write at exit. Write every 30 s and reset: the files sum the
 // intervals.
 static void StartProfileWriter() {
+#ifdef __clang__
+    if (const char* file = std::getenv("SPARTAN_PGO_FILE")) {
+        __llvm_profile_set_filename(file);
+    }
+#endif
     std::thread([] {
         Common::SetCurrentThreadName("spartanport:pgo");
         for (;;) {

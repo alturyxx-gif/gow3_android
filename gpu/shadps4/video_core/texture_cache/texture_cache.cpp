@@ -524,12 +524,48 @@ void TextureCache::SynchronizeAlias(ImageId image_id) {
     if (state.backing == image_id || current.alias_generation <= dst.alias_generation || !extent) {
         return;
     }
-    CopyAlias(state.backing, image_id, *extent);
+    const ImageId source_id = state.backing;
+    CopyAlias(source_id, image_id, *extent);
     dst.alias_generation = current.alias_generation;
     const std::optional reverse = GetAliasCopyExtent(dst.info, current.info);
     if (reverse && Covers(*reverse, current.info) && !Covers(*extent, dst.info)) {
         state.backing = image_id, state.backing_uid = dst.image_uid;
     }
+    // spartanport (SpartanSettings::alias_collapse, live): an integer image the game writes as
+    // storage, sharing memory with a taller colour image of the same layout (God of War III's
+    // 1920x1079 R8G8B8A8Uint over its 1920x1080 Unorm render target), was copied into the colour
+    // image every frame (~0.29 ms at 1080p on the Adreno 830). It was only there because it was
+    // created first; once its contents are in the colour image it is retired, and its next
+    // requests resolve to views of the colour image (ResolveOverlap: partial height views or a
+    // compatible view), so nothing is copied any more. Destruction waits for the GPU (DeleteImage).
+    if (SpartanSettings::Get().alias_collapse.load(std::memory_order_relaxed) &&
+        state.backing == image_id && CanCollapseAlias(slot_images[source_id], dst)) {
+        ++alias_collapses;
+        std::printf("Alias collapse: %ux%u %s retired into %ux%u %s at %#llx\n",
+                    slot_images[source_id].info.size.width, slot_images[source_id].info.size.height,
+                    vk::to_string(slot_images[source_id].info.pixel_format).c_str(),
+                    dst.info.size.width, dst.info.size.height,
+                    vk::to_string(dst.info.pixel_format).c_str(),
+                    static_cast<unsigned long long>(dst.info.guest_address));
+        FreeImage(source_id); // may erase `state`: nothing after this uses it
+    }
+}
+
+bool TextureCache::CanCollapseAlias(const Image& source, const Image& colour) const {
+    const auto is_integer = [](vk::Format format) {
+        const std::string_view numeric = vk::componentNumericFormat(format, 0);
+        return numeric == "UINT" || numeric == "SINT";
+    };
+    const auto& s = source.info;
+    const auto& c = colour.info;
+    return is_integer(s.pixel_format) && !is_integer(c.pixel_format) && !s.props.is_depth &&
+           !c.props.is_depth && !s.props.is_block && !c.props.is_block &&
+           s.guest_address == c.guest_address && s.num_bits == c.num_bits &&
+           s.size.width == c.size.width && s.size.height <= c.size.height &&
+           s.size.depth == 1 && c.size.depth == 1 && s.resources.levels == 1 &&
+           c.resources.levels == 1 && s.resources.layers == 1 && c.resources.layers == 1 &&
+           s.num_samples == 1 && c.num_samples == 1 && s.pitch == c.pitch &&
+           s.tile_mode == c.tile_mode && IsVulkanFormatCompatible(c.pixel_format, s.pixel_format);
 }
 
 bool TextureCache::CommitAliasWriter(AliasState& state) {
@@ -1684,6 +1720,25 @@ void TextureCache::GarbageCollectImages() {
                 pressure_gc_memory = budget / 100 * 85;
                 critical_gc_memory = budget / 100 * 95;
             }
+        }
+    }
+    // spartanport (SPARTAN_GPU_PROFILE): GPU memory against the collector's marks, every 5 s.
+    if (static const bool profile = std::getenv("SPARTAN_GPU_PROFILE") != nullptr; profile) {
+        static auto last = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last >= std::chrono::seconds{5}) {
+            last = now;
+            std::printf("GPU memory: %llu MB used (driver budget %llu MB); collector starts at "
+                        "%llu MB, pressure %llu MB, critical %llu MB; %zu images\n",
+                        static_cast<unsigned long long>(total_used_memory >> 20),
+                        static_cast<unsigned long long>(
+                            instance.CanReportMemoryUsage() ? instance.GetDeviceMemoryBudgetNow() >> 20
+                                                            : 0),
+                        static_cast<unsigned long long>(trigger_gc_memory >> 20),
+                        static_cast<unsigned long long>(pressure_gc_memory >> 20),
+                        static_cast<unsigned long long>(critical_gc_memory >> 20),
+                        static_cast<size_t>(slot_images.size()));
+            std::fflush(stdout);
         }
     }
     if (total_used_memory < trigger_gc_memory) {
