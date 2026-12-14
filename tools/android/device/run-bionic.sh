@@ -133,11 +133,11 @@ fi
 # Experimental: falls back to signals if the kernel refuses userfaultfd.
 [ "$(setting uffd_tracking)" = 1 ] && export SPARTAN_UFFD=1
 # prep_workers (gow3.ini): draw preparation threads (vk_draw_prep.cpp); auto (unset) = half the cores.
-# fb_compression (gow3.ini, on unless 0): view format lists on the engine's images, so Turnip keeps UBWC
+# fb_compression=1 (gow3.ini): view format lists on the engine's images, so Turnip keeps UBWC
 # compression on render targets and uncompressed textures (image.cpp).
-[ "$(setting fb_compression)" != 0 ] && export SPARTAN_UBWC=1
-# srgb_views=0 (gow3.ini): keep the shader-side sRGB decode for force_degamma samplers.
-[ "$(setting srgb_views)" = 0 ] && export SPARTAN_SRGB_VIEWS=0
+[ "$(setting fb_compression)" = 1 ] && export SPARTAN_UBWC=1
+# srgb_views=1 (gow3.ini): force_degamma samples decode through sRGB views (resource.h).
+[ "$(setting srgb_views)" = 1 ] || export SPARTAN_SRGB_VIEWS=0
 # tu_debug / ir3_debug (gow3.ini, not in the app): Turnip's TU_DEBUG and its shader compiler's
 # IR3_SHADER_DEBUG flags for a test run, e.g. tu_debug=perf, ir3_debug=disasm.
 [ -n "$(setting tu_debug)" ] && export TU_DEBUG="$(setting tu_debug)"

@@ -21,8 +21,6 @@
 
 namespace {
 
-std::mutex submit_mutex{};
-u32 num_requests{};
 std::condition_variable_any request_cv{};
 std::queue<std::packaged_task<void()>> req_queue{};
 std::mutex m_request{};
@@ -37,33 +35,27 @@ namespace Storage {
 void ProcessIO(const std::stop_token& stoken) {
     Common::SetCurrentThreadName("shadPS4:PipelineCacheIO");
 
-    while (!stoken.stop_requested()) {
+    // spartanport: the queue itself is the work count. The old loop kept a separate counter that
+    // the writers raised under one mutex and this thread lowered under none: a lost update left it
+    // above the queue's size, and `while (num_requests)` then spun on an empty queue at 100% of a
+    // core for the rest of the session (seen after a shader cache version bump, when every shader
+    // is written anew). Pending writes still run before the thread exits.
+    while (true) {
+        std::packaged_task<void()> request{};
         {
-            std::unique_lock lk{submit_mutex};
-            Common::CondvarWait(request_cv, lk, stoken, [&] { return num_requests; });
-        }
-
-        if (stoken.stop_requested()) {
-            break;
-        }
-
-        while (num_requests) {
-            std::packaged_task<void()> request{};
-            {
-                std::scoped_lock lock{m_request};
-                if (req_queue.empty()) {
-                    continue;
+            std::unique_lock lock{m_request};
+            Common::CondvarWait(request_cv, lock, stoken, [] { return !req_queue.empty(); });
+            if (req_queue.empty()) {
+                if (stoken.stop_requested()) {
+                    break;
                 }
-                request = std::move(req_queue.front());
-                req_queue.pop();
+                continue;
             }
-
-            if (request.valid()) {
-                request();
-                request.get_future().wait();
-            }
-
-            --num_requests;
+            request = std::move(req_queue.front());
+            req_queue.pop();
+        }
+        if (request.valid()) {
+            request();
         }
     }
 }
@@ -170,9 +162,6 @@ bool WriteVector(const BlobType type, std::filesystem::path&& path_, std::vector
         std::scoped_lock lock{m_request};
         req_queue.emplace(std::move(request));
     }
-
-    std::scoped_lock lk{submit_mutex};
-    ++num_requests;
     request_cv.notify_one();
     return true;
 }
