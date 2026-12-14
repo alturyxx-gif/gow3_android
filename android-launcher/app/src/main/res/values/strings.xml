@@ -54,6 +54,11 @@
     <string name="param_option_prep_1">1</string>
     <string name="param_option_prep_2">2</string>
     <string name="param_option_prep_3">3</string>
+    <string name="param_texture_cache_mb">GPU memory limit</string>
+    <string name="param_option_texcache_auto">Auto (driver budget)</string>
+    <string name="param_option_texcache_4096">4 GB</string>
+    <string name="param_option_texcache_3072">3 GB</string>
+    <string name="param_option_texcache_2048">2 GB</string>
     <string name="param_jit_disk_cache">Save translated CPU code (experimental)</string>
     <string name="param_gpu_profile">GPU profiling</string>
     <string name="param_sharpen">Sharpening</string>
@@ -175,6 +180,7 @@
     <string name="param_desc_cpu_light_probes">Computes the game\'s small lighting probes on the CPU instead of about 14 GPU jobs and readbacks per frame (about 1 ms of GPU time at 1080p). Also in the in-game menu, where it switches live: compare the lighting and FPS on and off.</string>
     <string name="param_desc_direct_present">The last pass of each frame draws into the buffer the screen shows, instead of into a copy that is then copied there (about 0.35 ms of GPU time at 1080p). Falls back to the old way whenever no screen buffer is free yet. Also in the in-game menu, where it switches live: watch for stutter or black frames.</string>
     <string name="param_desc_prep_workers">Threads that prepare the game\'s draws ahead of the GPU command thread. Fewer can use less power if the frame rate stays the same; compare FPS and phone temperature. Applies on the next start.</string>
+    <string name="param_desc_texture_cache_mb">How much GPU memory the texture cache may use before it frees images the game has not used lately. Lower keeps more memory free for Android and can reduce heat; too low makes the game re-upload textures (stutter). Applies on the next start.</string>
     <string name="param_desc_jit_disk_cache">Keeps the game\'s x86 code, once translated for this phone\'s CPU, on disk for the next start, so loading and the first minutes of a level stutter less. New and untested on phones: turn it off if the game crashes or behaves oddly.</string>
     <string name="param_desc_fast_cores">Runs the game\'s main thread and the GPU command thread on the phone\'s fastest cores. Each frame passes through them in turn, so this can keep the GPU from waiting. Uses more power.</string>
     <string name="param_desc_gpu_profile">Writes how long the GPU spends on each rendering pass, and how busy each thread is, to the game log every 5 seconds, for finding what to optimize. The game runs slower while it is on; send the log export afterwards.</string>

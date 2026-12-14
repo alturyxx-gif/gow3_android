@@ -53,6 +53,11 @@
     <string name="param_option_prep_1">1</string>
     <string name="param_option_prep_2">2</string>
     <string name="param_option_prep_3">3</string>
+    <string name="param_texture_cache_mb">GPU 内存上限</string>
+    <string name="param_option_texcache_auto">自动（驱动预算）</string>
+    <string name="param_option_texcache_4096">4 GB</string>
+    <string name="param_option_texcache_3072">3 GB</string>
+    <string name="param_option_texcache_2048">2 GB</string>
     <string name="param_jit_disk_cache">保存已翻译的 CPU 代码（实验性）</string>
     <string name="param_gpu_profile">GPU 性能分析</string>
     <string name="param_sharpen">锐化</string>
@@ -158,6 +163,7 @@
     <string name="param_desc_cpu_light_probes">在 CPU 上计算游戏的小型光照探针，代替每帧约 14 个 GPU 任务和回读（1080p 下约 1 毫秒 GPU 时间）。游戏内菜单中也可实时切换：开关对比光照和帧率。</string>
     <string name="param_desc_direct_present">每帧的最后一个渲染步骤直接绘制到屏幕显示的缓冲区，而不是先画到副本再复制过去（1080p 下约 0.35 毫秒 GPU 时间）。没有空闲屏幕缓冲区时自动退回旧方式。游戏内菜单中也可实时切换：注意是否卡顿或黑屏。</string>
     <string name="param_desc_prep_workers">提前为 GPU 命令线程准备游戏绘制调用的线程。较少的线程在帧率不变时可能更省电；请对比帧率和手机温度。下次启动时生效。</string>
+    <string name="param_desc_texture_cache_mb">纹理缓存在释放游戏近期未使用的图像之前可使用的 GPU 内存。较低的值为 Android 留出更多内存并可能降低发热；过低会导致游戏重新上传纹理（卡顿）。下次启动时生效。</string>
     <string name="param_desc_jit_disk_cache">将游戏已翻译为本机 CPU 指令的 x86 代码保存到磁盘，下次启动时直接使用，减少加载和关卡开头的卡顿。尚未在手机上测试：如果游戏崩溃或表现异常，请关闭。</string>
     <string name="param_desc_fast_cores">让游戏主线程和 GPU 命令线程运行在手机最快的核心上。每一帧依次经过它们，这可以减少 GPU 等待。耗电更多。</string>
     <string name="param_desc_gpu_profile">每 5 秒把 GPU 在每个渲染阶段的耗时写入游戏日志，用于查找优化点。开启时游戏会变慢；之后请导出日志。</string>

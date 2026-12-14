@@ -807,6 +807,28 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
             view_info.mapping.r == vk::ComponentSwizzle::eIdentity &&
             view_info.mapping.g == vk::ComponentSwizzle::eIdentity &&
             view_info.mapping.b == vk::ComponentSwizzle::eIdentity;
+        {
+            // Which way the frame reaches the display buffer, logged when it changes.
+            static int last_path = -1;
+            const int path = copy_frame ? 1 : 0;
+            if (path != last_path) {
+                last_path = path;
+                std::printf("Direct present: %s (frame %ux%u -> %ux%u, view %s, image %s, gamma "
+                            "%.2f, hdr %u, srgb input %u, bars %s, FSR/RCAS %s)\n",
+                            copy_frame ? "copies the frame" : "runs the post-process pass",
+                            image_size.width, image_size.height, frame->width, frame->height,
+                            vk::to_string(view_info.format).c_str(),
+                            display_image ? vk::to_string(display_image->info.pixel_format).c_str()
+                                          : "upscaled",
+                            pp_settings.gamma, pp_settings.hdr, pp_settings.srgb_input,
+                            pp_settings.picture.x0 == 0.0f && pp_settings.picture.x1 == 1.0f &&
+                                    pp_settings.picture.y0 == 0.0f && pp_settings.picture.y1 == 1.0f
+                                ? "none"
+                                : "shown",
+                            fsr_ran ? "ran" : "off");
+                std::fflush(stdout);
+            }
+        }
         vk::ImageMemoryBarrier2 take_target = take;
         if (copy_frame) {
             take_target.dstStageMask = vk::PipelineStageFlagBits2::eTransfer;

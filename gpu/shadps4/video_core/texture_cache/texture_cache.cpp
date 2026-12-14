@@ -1722,6 +1722,25 @@ void TextureCache::GarbageCollectImages() {
             }
         }
     }
+    // spartanport (SPARTAN_GPU_PROFILE): GPU memory against the collector's marks, every 5 s.
+    if (static const bool profile = std::getenv("SPARTAN_GPU_PROFILE") != nullptr; profile) {
+        static auto last = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last >= std::chrono::seconds{5}) {
+            last = now;
+            std::printf("GPU memory: %llu MB used (driver budget %llu MB); collector starts at "
+                        "%llu MB, pressure %llu MB, critical %llu MB; %zu images\n",
+                        static_cast<unsigned long long>(total_used_memory >> 20),
+                        static_cast<unsigned long long>(
+                            instance.CanReportMemoryUsage() ? instance.GetDeviceMemoryBudgetNow() >> 20
+                                                            : 0),
+                        static_cast<unsigned long long>(trigger_gc_memory >> 20),
+                        static_cast<unsigned long long>(pressure_gc_memory >> 20),
+                        static_cast<unsigned long long>(critical_gc_memory >> 20),
+                        static_cast<size_t>(slot_images.size()));
+            std::fflush(stdout);
+        }
+    }
     if (total_used_memory < trigger_gc_memory) {
         return;
     }
