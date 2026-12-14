@@ -47,7 +47,7 @@ class LaunchParamsTest {
     @Test fun `performance and controls categories hold the remaining params`() {
         assertEquals(
             // show_fps 已随引擎 FPS 显示退役移出可编辑集（change design D7）
-            setOf("fps_limit", "engine_fps", "vsync", "frames_queued", "fex_tso", "ahb_early_export", "fast_cores", "display_match_fps", "guest_ftz", "uffd_tracking", "cpu_light_probes", "direct_present", "fb_compression", "prep_workers", "jit_disk_cache", "gpu_profile"),
+            setOf("fps_limit", "engine_fps", "vsync", "frames_queued", "fex_tso", "ahb_early_export", "fast_cores", "display_match_fps", "guest_ftz", "uffd_tracking", "cpu_light_probes", "direct_present", "fb_compression", "srgb_views", "prep_workers", "jit_disk_cache", "gpu_profile"),
             LaunchParams.forCategory(LaunchCategory.PERFORMANCE).map { it.key }.toSet(),
         )
         assertEquals(

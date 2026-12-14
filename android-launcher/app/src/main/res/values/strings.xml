@@ -50,6 +50,7 @@
     <string name="param_cpu_light_probes">CPU light probes (experimental)</string>
     <string name="param_direct_present">Draw straight to the screen buffer (experimental)</string>
     <string name="param_fb_compression">Framebuffer compression</string>
+    <string name="param_srgb_views">Hardware sRGB texture decode</string>
     <string name="param_prep_workers">Draw preparation workers</string>
     <string name="param_option_prep_auto">Auto (4)</string>
     <string name="param_option_prep_1">1</string>
@@ -181,6 +182,7 @@
     <string name="param_desc_cpu_light_probes">Computes the game\'s small lighting probes on the CPU instead of about 14 GPU jobs and readbacks per frame (about 1 ms of GPU time at 1080p). Also in the in-game menu, where it switches live: compare the lighting and FPS on and off.</string>
     <string name="param_desc_direct_present">The last pass of each frame draws into the buffer the screen shows, instead of into a copy that is then copied there (about 0.35 ms of GPU time at 1080p). Falls back to the old way whenever no screen buffer is free yet. Also in the in-game menu, where it switches live: watch for stutter or black frames.</string>
     <string name="param_desc_fb_compression">Lets the GPU keep the game\'s rendered images and uncompressed textures compressed in memory (Adreno UBWC), which cuts memory traffic: less heat at any resolution, more FPS where the GPU is the limit. Applies on the next start. Watch for corrupted or blocky images; turn it off if you see any.</string>
+    <string name="param_desc_srgb_views">Textures the game marks as sRGB are decoded by the GPU\'s texture unit instead of with three pow() calls per texture read in the translated shaders. Less GPU work in texture-heavy passes, and it matches the PS4\'s filtering. The first start after changing it rebuilds the shaders (slow load, some stutter). Compare colours and brightness on and off.</string>
     <string name="param_desc_prep_workers">Threads that prepare the game\'s draws ahead of the GPU command thread. Fewer can use less power if the frame rate stays the same; compare FPS and phone temperature. Applies on the next start.</string>
     <string name="param_desc_texture_quality">Reads the game\'s textures one to three sizes smaller: less GPU memory traffic (power, heat) for a softer picture. Also in the in-game menu (Image), live.</string>
     <string name="param_desc_jit_disk_cache">Keeps the game\'s x86 code, once translated for this phone\'s CPU, on disk for the next start, so loading and the first minutes of a level stutter less. New and untested on phones: turn it off if the game crashes or behaves oddly.</string>

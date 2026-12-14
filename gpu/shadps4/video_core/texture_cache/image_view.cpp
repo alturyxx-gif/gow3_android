@@ -59,6 +59,10 @@ ImageViewInfo::ImageViewInfo(const AmdGpu::Image& image, const Shader::ImageReso
     if (is_storage && nfmt == AmdGpu::NumberFormat::Srgb) {
         nfmt = AmdGpu::NumberFormat::Unorm;
     }
+    // spartanport: the shader left the force_degamma decode to the texture unit.
+    if (desc.UsesSrgbView() && Shader::HasSrgbView(dfmt, nfmt)) {
+        nfmt = AmdGpu::NumberFormat::Srgb;
+    }
     format = Vulkan::LiverpoolToVK::SurfaceFormat(dfmt, nfmt);
     if (desc.is_depth) {
         format = Vulkan::LiverpoolToVK::PromoteFormatToDepth(format);
