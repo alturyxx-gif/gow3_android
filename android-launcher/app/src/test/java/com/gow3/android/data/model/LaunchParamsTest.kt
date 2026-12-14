@@ -39,7 +39,7 @@ class LaunchParamsTest {
     @Test fun `graphics category holds the image quality params`() {
         assertEquals(
             // upscaler 行已随超分收尾移除（时间域路径未接通，run-bionic 硬性 off）
-            setOf("render_resolution", "anisotropy", "rcas", "rcas_strength", "display_stretch"),
+            setOf("render_resolution", "anisotropy", "texture_quality", "rcas", "rcas_strength", "display_stretch"),
             LaunchParams.forCategory(LaunchCategory.GRAPHICS).map { it.key }.toSet(),
         )
     }

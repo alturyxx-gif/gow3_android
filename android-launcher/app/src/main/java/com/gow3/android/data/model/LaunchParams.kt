@@ -111,6 +111,17 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_anisotropy,
         ),
         LaunchParam(
+            key = "texture_quality", labelRes = R.string.param_texture_quality, category = LaunchCategory.GRAPHICS,
+            options = listOf(
+                LaunchOption("0", R.string.param_option_texq_high),
+                LaunchOption("1", R.string.param_option_texq_medium),
+                LaunchOption("2", R.string.param_option_texq_low),
+                LaunchOption("3", R.string.param_option_texq_very_low),
+            ),
+            defaultValue = "0",
+            descriptionRes = R.string.param_desc_texture_quality,
+        ),
+        LaunchParam(
             // gport: the display's RCAS sharpening (gow3.ini rcas, the engine's SpartanSettings::rcas,
             // on by default). The upscaler's own sharpening (sharpen/sharpness) has no effect on
             // Android, where the upscaler stays off: these rows took its place.

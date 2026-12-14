@@ -55,6 +55,10 @@ if [ "$(setting upscaler)" = off ] && [ "$(setting fsr1)" != 1 ]; then
 fi
 export SPARTAN_SCREEN_W="${GOW3_SCREEN_W:-${output%x*}}" SPARTAN_SCREEN_H="${GOW3_SCREEN_H:-${output#*x}}"
 export SPARTAN_FULLSCREEN=1
+# Profile-guided optimization: an instrumented GPU library (SPARTAN_PGO=generate) writes its
+# counters here every 30 s; other builds ignore it.
+export SPARTAN_PGO_FILE="$files/gow3data/pgo/gpu-%m.profraw"
+mkdir -p "$files/gow3data/pgo" 2>/dev/null
 # VSync (vsync=1): the app shows every frame for at least one refresh, in order; 0: the newest frame
 # wins. The app reads the choice from the HELLO message (gow3_present_proto.h).
 if [ "$(setting vsync)" = 1 ]; then export SPARTAN_VSYNC=1; else export SPARTAN_VSYNC=0; fi
