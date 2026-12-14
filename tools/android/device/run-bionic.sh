@@ -44,6 +44,15 @@ export SPARTAN_PRESENT_SOCKET="${GOW3_PRESENT_SOCKET:-$files/gow3present.sock}"
 # upscaler is off, the usual case on a phone).
 output=$(setting output_res)
 case $output in 1920x1080|1600x900|1280x720|960x540|854x480) ;; *) output=1280x720 ;; esac
+# Without an upscaler (upscaler off, FSR 1 off) the display buffers take the scene's size and the
+# phone's display hardware scales them to the screen (gow3present: SurfaceControl geometry). A
+# 1080p buffer for a 540p scene made the post-process pass shade four times the pixels (0.48 ms of
+# GPU per frame at 540p on the S25 Ultra) only to upscale what the display scales for free.
+if [ "$(setting upscaler)" = off ] && [ "$(setting fsr1)" != 1 ]; then
+    case "$(setting render_resolution)" in
+        480p) output=854x480 ;; 540p) output=960x540 ;; 720p) output=1280x720 ;; 900p) output=1600x900 ;;
+    esac
+fi
 export SPARTAN_SCREEN_W="${GOW3_SCREEN_W:-${output%x*}}" SPARTAN_SCREEN_H="${GOW3_SCREEN_H:-${output#*x}}"
 export SPARTAN_FULLSCREEN=1
 # VSync (vsync=1): the app shows every frame for at least one refresh, in order; 0: the newest frame
@@ -121,9 +130,6 @@ fi
 [ "$(setting uffd_tracking)" = 1 ] && export SPARTAN_UFFD=1
 # prep_workers (gow3.ini): draw preparation threads (vk_draw_prep.cpp); auto (unset) = half the cores.
 case "$(setting prep_workers)" in 1|2|3) export SPARTAN_PREP_WORKERS="$(setting prep_workers)" ;; esac
-# texture_cache_mb (gow3.ini): GPU memory budget of the texture cache's collector
-# (texture_cache.cpp GarbageCollectImages); auto (unset) = the driver's budget.
-case "$(setting texture_cache_mb)" in 2048|3072|4096) export SPARTAN_GC_BUDGET_MB="$(setting texture_cache_mb)" ;; esac
 # jit_disk_cache (gow3.ini): 1 keeps FEX's translated blocks of the game's code in
 # $HOME/.cache/fex-emu/DiskCache for the next start (blocks found by a hash of their x86 bytes,
 # so a patch or update misses instead of running stale code). Experimental, off by default.

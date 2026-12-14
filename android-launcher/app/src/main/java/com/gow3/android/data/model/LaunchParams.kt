@@ -286,17 +286,6 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_prep_workers,
         ),
         LaunchParam(
-            key = "texture_cache_mb", labelRes = R.string.param_texture_cache_mb, category = LaunchCategory.PERFORMANCE,
-            options = listOf(
-                LaunchOption("auto", R.string.param_option_texcache_auto),
-                LaunchOption("4096", R.string.param_option_texcache_4096),
-                LaunchOption("3072", R.string.param_option_texcache_3072),
-                LaunchOption("2048", R.string.param_option_texcache_2048),
-            ),
-            defaultValue = "auto",
-            descriptionRes = R.string.param_desc_texture_cache_mb,
-        ),
-        LaunchParam(
             key = "jit_disk_cache", labelRes = R.string.param_jit_disk_cache, category = LaunchCategory.PERFORMANCE,
             options = listOf(
                 LaunchOption("0", R.string.param_option_off),
