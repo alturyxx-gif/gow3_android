@@ -332,6 +332,7 @@ void DrawPreparation::BeginSubmission(u64 seq, const AmdGpu::Regs& regs, u64 reg
     if (!Enabled()) {
         return;
     }
+    gpu_draw.store(0, std::memory_order_relaxed);
     gpu_seq.store(seq, std::memory_order_release);
     std::scoped_lock lk{mutex};
     if (!baseline_ready) {
@@ -377,6 +378,7 @@ const PreparedDraw* DrawPreparation::NextDraw() {
         return nullptr;
     }
     const PreparedDraw* draw = &current->draws[current_draw++];
+    gpu_draw.store(current_draw, std::memory_order_relaxed);
     if (SpartanToggle::Disabled(SpartanToggle::DrawPreparation)) {
         return nullptr;
     }
@@ -404,7 +406,7 @@ void DrawPreparation::Collect() {
 }
 
 void DrawPreparation::ScannerLoop(std::stop_token stop) {
-    Common::SetCurrentThreadName("spartanport:DrawScan");
+    Common::SetCurrentThreadName("sp:DrawScan");
     SpartanThreads::MakeBackground();
     std::unique_ptr<AmdGpu::Regs> regs;
     u64 checksum = 0;
@@ -458,7 +460,7 @@ void DrawPreparation::ScannerLoop(std::stop_token stop) {
 }
 
 void DrawPreparation::WorkerLoop(std::stop_token stop, u32 index) {
-    Common::SetCurrentThreadName(("spartanport:DrawPrep" + std::to_string(index)).c_str());
+    Common::SetCurrentThreadName(("sp:DrawPrep" + std::to_string(index)).c_str());
     SpartanThreads::MakeBackground();
     auto regs = std::make_unique<AmdGpu::Regs>();
     constexpr u64 NoPosition = ~0ull;
@@ -520,9 +522,16 @@ void DrawPreparation::WorkerLoop(std::stop_token stop, u32 index) {
             if (!IsDirectDraw(header->type3.opcode)) {
                 return;
             }
-            // Past the GPU thread the draws are no longer worth preparing.
-            if (ordinal < target->num_draws &&
-                target->seq >= gpu_seq.load(std::memory_order_acquire)) {
+            // Past the GPU thread the draws are no longer worth preparing; in the buffer it is
+            // on, neither are the next few (it reaches them before this worker is done).
+            constexpr u32 Lead = 4;
+            const u64 at_seq = gpu_seq.load(std::memory_order_acquire);
+            const bool behind = target->seq == at_seq &&
+                                ordinal < gpu_draw.load(std::memory_order_relaxed) + Lead;
+            if (behind && ordinal < target->num_draws) {
+                skipped.fetch_add(1, std::memory_order_relaxed);
+            }
+            if (ordinal < target->num_draws && target->seq >= at_seq && !behind) {
                 auto& draw = target->draws[ordinal];
                 prep_worker.stages.clear();
                 prep_worker.failed = false;
@@ -577,10 +586,17 @@ void DrawPreparation::Count(bool was_used) {
     }
     window = now;
     std::printf("Draw preparation: %llu prepared pipelines used, %llu not (%u workers, "
-                "%llu scanner rebases)\n",
+                "%llu scanner rebases); misses: not ready %llu, unavailable %llu, registers "
+                "changed %llu, other %llu; worker skipped %llu draws the GPU thread had passed\n",
                 static_cast<unsigned long long>(used), static_cast<unsigned long long>(unused),
-                worker_count, static_cast<unsigned long long>(rebases));
+                worker_count, static_cast<unsigned long long>(rebases),
+                static_cast<unsigned long long>(misses[MissPending]),
+                static_cast<unsigned long long>(misses[MissUnavailable]),
+                static_cast<unsigned long long>(misses[MissChecksum]),
+                static_cast<unsigned long long>(misses[MissOther]),
+                static_cast<unsigned long long>(skipped.exchange(0, std::memory_order_relaxed)));
     used = unused = 0;
+    misses = {};
 }
 
 } // namespace Vulkan

@@ -1034,9 +1034,16 @@ void Rasterizer::Draw(bool is_indexed, u32 index_offset, const PreparedDraw* pre
     const GraphicsPipeline* pipeline = pipeline_cache.GetGraphicsPipeline({}, prepared);
     const PreparedDraw* used_prepared = pipeline_cache.UsedPrepared();
     if (prepared) {
-        draw_prep->Count(pipeline != nullptr &&
-                         prepared->state.load(std::memory_order_acquire) == PreparedDraw::Ready &&
-                         prepared->reg_checksum == liverpool->gfx_reg_checksum);
+        const u32 state = prepared->state.load(std::memory_order_acquire);
+        const bool same_regs = prepared->reg_checksum == liverpool->gfx_reg_checksum;
+        const bool hit = pipeline != nullptr && state == PreparedDraw::Ready && same_regs;
+        draw_prep->Count(hit);
+        if (!hit) {
+            draw_prep->CountMiss(state == PreparedDraw::Pending       ? DrawPreparation::MissPending
+                                 : state == PreparedDraw::Unavailable ? DrawPreparation::MissUnavailable
+                                 : !same_regs                         ? DrawPreparation::MissChecksum
+                                                                      : DrawPreparation::MissOther);
+        }
     }
     if (!pipeline) {
         return;

@@ -51,7 +51,12 @@ public:
         thread.request_stop();
         published.fetch_add(0, std::memory_order_seq_cst);
         wake.fetch_add(1, std::memory_order_seq_cst);
+#ifdef __linux__
+        syscall(SYS_futex, reinterpret_cast<u32*>(&wake), FUTEX_WAKE_PRIVATE, INT32_MAX, nullptr,
+                nullptr, 0);
+#else
         wake.notify_one();
+#endif
     }
 
     /// True on the draw recording thread.
@@ -92,7 +97,12 @@ public:
         ++packets;
         if (sleeping.load(std::memory_order_seq_cst)) {
             wake.fetch_add(1, std::memory_order_seq_cst);
+#ifdef __linux__
+            syscall(SYS_futex, reinterpret_cast<u32*>(&wake), FUTEX_WAKE_PRIVATE, 1, nullptr,
+                    nullptr, 0);
+#else
             wake.notify_one();
+#endif
         }
     }
 
@@ -182,7 +192,7 @@ private:
     }
 
     void Run(std::stop_token stop) {
-        Common::SetCurrentThreadName("spartanport:DrawRec");
+        Common::SetCurrentThreadName("sp:DrawRecord"); // 15-char limit: distinct from the prep threads
         on_stage_b = true;
         stage_b_tid.store(static_cast<u32>(gettid()), std::memory_order_release);
         u64 at = 0;
@@ -210,7 +220,14 @@ private:
                         sleeping.store(true, std::memory_order_seq_cst);
                         if (published.load(std::memory_order_seq_cst) == at &&
                             !stop.stop_requested()) {
+                            // Straight to the kernel, like Drain: std::atomic::wait polls the
+                            // clock first.
+#ifdef __linux__
+                            syscall(SYS_futex, reinterpret_cast<u32*>(&wake), FUTEX_WAIT_PRIVATE,
+                                    seen, nullptr, nullptr, 0);
+#else
                             wake.wait(seen, std::memory_order_seq_cst);
+#endif
                         }
                         sleeping.store(false, std::memory_order_relaxed);
                     }
