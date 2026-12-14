@@ -1,131 +1,128 @@
-# Porting checklist: the S25 Ultra work to the Uncharted Android port
+# Porting checklist: the S25 Ultra work to Uncharted on Android
 
-For a new Claude Code session on the owner's fork of `eladharels/uncharted_android` (Uncharted:
-The Nathan Drake Collection on Android). Source of the changes: `alturyxx-gif/gow3_android`,
-branch `claude/s25-deep-review` (fetch it as a second remote to read the commits:
-`git remote add gow3 https://github.com/alturyxx-gif/gow3_android && git fetch gow3 claude/s25-deep-review`).
+Target: the owner's fork of **`revvv991/uncharted-android`** (Uncharted: The Nathan Drake Collection
+on Android, version 0.3.8 at the time of writing; all three games playable). It is a fork of
+SuperMedo's `uncharted_pc` 0.3.15 with its own Android work marked `g2-arm64:` in the code, and
+the Android build under `android/` (`android/scripts/build_all.sh`, step scripts in
+`android/scripts/port-arm64/`).
 
-Background reading in that branch: `docs/android/deep-review.md` (all findings and the reasoning),
-`docs/android/handoff.md` (build and adb loop).
+Source of the changes: `alturyxx-gif/gow3_android`, branch `claude/s25-deep-review`:
+
+```bash
+git remote add gow3 https://github.com/alturyxx-gif/gow3_android
+git fetch gow3 claude/s25-deep-review
+git show gow3/claude/s25-deep-review:docs/android/deep-review.md    # findings and reasoning
+```
+
+`eladharels/uncharted_android` is another, older Uncharted port of the GoW3 lineage; it is not the
+target (Uncharted 1 at 20-30 FPS at 540p on an S24 Ultra against revvv991's 30-43 at 720p on a
+Retroid Pocket G2).
 
 ## Goal and starting point
 
 - Owner's phone: Galaxy S25 Ultra (SM-S938U, Snapdragon 8 Elite for Galaxy, Adreno 830,
-  2 × 4.47 GHz + 6 × 3.53 GHz Oryon cores), Turnip A8XX-Y-v3.2 driver.
-- God of War III went from ~80 to ~90-93 FPS at 1080p with this work. The Uncharted README reports
-  20-30 FPS at 540p (Uncharted 1, on an S24 Ultra), so the first question is what limits it.
-- Build only the S25 Ultra variant (`oryon-1`) unless the owner asks otherwise.
+  2 × 4.47 GHz + 6 × 3.53 GHz Oryon cores, 4 KB pages), Android 17.
+- God of War III went from ~80 to ~90-93 FPS at 1080p with this work. The owner wants Uncharted
+  close to that.
+- revvv991 was tested on a Retroid Pocket G2 (Adreno 735) and a Nothing Phone 3 (Adreno 825), both
+  much slower than the S25 Ultra: **measure the unmodified 0.3.8 release on the phone first**
+  (Uncharted 1, 2 and 3, a few fixed places, 720p, frame limit off and at 60).
+- Build only an S25 Ultra variant unless the owner asks otherwise. revvv991 bundles its own Turnip
+  (Mesa with KGSL patches, libadrenotools): keep its driver unless the profile points at it.
 
-## Differences that stop a plain cherry-pick
+## Code lineage: port by hand
 
-The Uncharted port branched from an older line of the same code base:
+revvv991 is not the GoW3 code base, so commits do not cherry-pick. Names differ: environment
+variables are `BB_*` (`BB_GPU_PROFILE`, `BB_FRAME_STATS`, `BB_AFFINITY*`…), the GPU library build
+option is `BB_LTO`, comments say `bbport:` / `g2-arm64:`. Many files keep the same paths
+(`gpu/shadps4/video_core/...`). The runtime is in `src/` (FEX glue: `src/guest_cpu_fex.cpp`), game
+threads include fibers (`src/runtime_fiber.c`). Read each GoW3 commit (`git show <hash>`), then
+change the matching code in the fork, one commit per change, building and testing each.
 
-| GoW3 branch | Uncharted port |
-|---|---|
-| `SPARTAN_*` environment variables | `GOW3_*` (for example `GOW3_GPU_PROFILE`, `GOW3_FRAME_STATS`, `GOW3_PERF_DIAG`) |
-| `gpu/shim/spartanport_settings.*`, `spartanport_overlay.cpp` | `gpu/shim/gow3_settings.*`, `gow3_overlay.cpp` |
-| `SpartanSettings`, `SpartanStats` | check the names in the fork before porting |
-| build: `SPARTAN_LTO`, `SPARTAN_CPU_TUNE` | `tools/android/build_bionic.sh` hard-codes `-DGOW3_LTO=OFF`, no `-mcpu` |
-| Uncharted runs game threads as fibers (`src/runtime_fiber*.c`) | GoW3 has plain threads |
+## Already in revvv991 (skip, or compare)
 
-Port each change by reading its diff (`git show <hash>`) and applying it by hand to the matching
-code. Build and test after each step, one commit per change.
+Checked in 0.3.8 (`aa151a5`):
 
-## Step 1: build flags (biggest win for the least work)
+- Per-draw dirty register scan with `countr_zero` (`regs.h ForEachBlock`): GoW3 `e4133cec` not needed.
+- PS4 MXCSR 0x9FC0 for game threads (`src/guest_cpu_fex.cpp`). GoW3 `d7e9b05c` also sets FPCR.FZ
+  on the host thread (FEX takes DAZ from the state on entry but FTZ only on LDMXCSR): check whether
+  revvv991 does; if not, that part may still apply.
+- Driver pipeline cache saved between runs (`vk_pipeline_cache.cpp`, header check): GoW3 `95fa4761`.
+- FEX code cache on disk (~130 MB, FEX patch `fex-0004-...`).
+- Thread affinity and priorities (`BB_AFFINITY`, `BB_AFFINITY_MAP`, `BB_THREAD_PRIO`): GoW3's
+  fast-cores switch is redundant there; use theirs with the S25 Ultra's core layout (cpu6-7 fast).
+- Many profiling counters (`BB_GPU_PROFILE`, `BB_FRAME_STATS`, `BB_SUBMIT_STATS`,
+  `BB_SYNC_STATS`, `BB_IDLE_STATS`, `BB_SKIN_BATCH_STATS`…) and its own measuring scripts
+  (`android/scripts/g2/`: `fps_sample.sh`, `frame_trace.py`, `gprof_split.py`, `cpu_place.sh`).
 
-From GoW3 commits `71ea970a` (GPU engine at -O3) and the earlier LTO/CPU-tune work in
-`tools/android/build_bionic.sh` (see `git show gow3/claude/s25-deep-review:tools/android/build_bionic.sh`):
+## Step 1: build flags (cheapest likely win)
 
-- [ ] ThinLTO for the GPU library (GoW3 `SPARTAN_LTO=ON`; the Uncharted script forces it OFF; check
-      why first: a GCC miscompile note in the old GoW3 Android line did not apply to the NDK's clang).
-- [ ] `-mcpu=oryon-1` for every native library (GPU library, runtime, FEX's `TUNE_CPU`).
-- [ ] GPU library at `-O3` (`CMAKE_{C,CXX}_FLAGS_RELWITHDEBINFO="-O3 -g -DNDEBUG"`).
-- Check: the build log's flags; the game starts; FPS against the unmodified build.
+- [ ] FEX tuned for the S25 Ultra: `android/scripts/port-arm64/build_fex_android.sh` defaults
+      `TUNE_CPU=cortex-a78`; build with `TUNE_CPU=oryon-1` (no SVE on Qualcomm, as the script notes).
+- [ ] GPU library: `-mcpu=oryon-1` in its C/C++ flags (`build_gpu_android.sh`), and the runtime and
+      other native code the same.
+- [ ] ThinLTO for the GPU library: `-DBB_LTO=OFF` is forced in `build_gpu_android.sh`; try ON
+      (check the `bbport` reason for OFF first).
+- [ ] `-O3` for the GPU library (it builds RelWithDebInfo, -O2): GoW3 `71ea970a`.
+- Check: flags in the build logs; same places, same settings, FPS against the release build.
 
-## Step 2: measure before game-specific work
+## Step 2: measure where the time goes
 
-- [ ] Port the thread profiler: `src/runtime_threadprof.c` (GoW3 commits `5ed5bd78`, `8f36b559`,
-      `38c82b1e`) and its hook in the runtime start; it logs each thread's CPU use and cores every
-      5 s when the GPU profile is on. Thread names differ in Uncharted: read them from the log.
-- [ ] Make the GPU profile switch also set the frame stats and wait diagnostics (GoW3 `554d1c78`,
-      in `tools/android/device/run-bionic.sh`: `GOW3_GPU_PROFILE=1 GOW3_FRAME_STATS=1 GOW3_PERF_DIAG=1`).
-- [ ] Port the GPU diagnostics (`0db02022`: `vk_spartan_diag.*`, display pass labels, present-queue
-      timer) and the compute shader dump (`11bdcb1d`, `3fc5fd78`), plus the host GCN decoder used
-      to read dumps (built from `shader_recompiler/frontend/decode.cpp`, `format.cpp`,
-      `instruction.cpp` with stub `common/assert.h` and `common/logging/log.h`).
-- [ ] One profiling run of Uncharted 1 at 540p/30 and at 540p/60 in the same spot.
-- Decide from it: CPU-bound (which threads: game fibers, FEX JIT, GPU command thread, draw
-  preparation, recorder) or GPU-bound (which passes).
+- [ ] One run per game with `BB_GPU_PROFILE` and the frame/sync stats on (see which variables the
+      fork's launcher sets), at 720p, limit off.
+- [ ] Per-thread CPU and core placement: revvv991's `cpu_place.sh` or GoW3's thread profiler
+      (`src/runtime_threadprof.c`, GoW3 `5ed5bd78`, `8f36b559`, `38c82b1e`).
+- [ ] simpleperf on the S25 Ultra (the GoW3 session used it: debuggable build, see GoW3
+      `4d6baa20` `GOW3_DEBUGGABLE=1`).
+- Decide: CPU-bound (game job threads / fibers, FEX, GPU command processing, draw preparation) or
+  GPU-bound (which passes); Uncharted 3 is known to draw 2,300-2,700 draws a frame.
 
-## Step 3: general engine fixes (each applies to the same code in the fork)
+## Step 3: GoW3 changes that look missing in revvv991
 
-Verified present in the fork (October 24 snapshot) unless marked otherwise:
+General engine changes; each was measured on the S25 Ultra in GoW3:
 
-- [ ] Driver pipeline cache saved between launches (`95fa4761`, `02fc7c79`): the fork still creates
-      an empty `VkPipelineCache` (`vk_pipeline_cache.cpp`). Load time and first-play stutter.
-- [ ] Per-draw dirty register scan (`e4133cec`, `1c622bb1`): the fork has the same libc++ fallback
-      that scans all 1,664 blocks per draw (`vk_rasterizer.cpp`, `_Find_first` / `blocks.test`).
-      CPU time on the draw preparation thread.
-- [ ] RCAS at native size without the 1:1 EASU pass (`93c7a6b4`, `host_passes/fsr_pass.cpp`).
-- [ ] Present without the full-screen clear when the frame covers the surface (`eaa6e93e`,
-      `vk_presenter.cpp`).
-- [ ] FEX thread creation hook (`4ea9725c`, `cpu/guest_cpu_fex.cpp`): required before turning on
-      FEX's code disk cache, which otherwise aborts at start.
-- [ ] Fast cores for the render chain, with the fixed affinity compare (`5ed5bd78`, `8f36b559`,
-      `38c82b1e`); check which Uncharted threads form the chain first.
-- [ ] Screen refresh follows the frame rate cap (`d7e9b05c`, `GameActivity.pickRefreshRate`):
-      the fork's launcher may differ; check how it picks the display mode.
-- [ ] PS4 MXCSR (flush-to-zero, denormals-are-zero) for game threads (`d7e9b05c`): the fork
-      saves and restores MXCSR per fiber context (`guest_cpu_fex.cpp`), so set 0x9FC0 where a
-      thread or fiber context is first created, and set FPCR.FZ on the host thread. Keep it a switch.
-- [ ] Deferred readbacks on by default (GoW3 `deferred_readback=1`, `stale_readback=1`): halved
-      GoW3's frame rate when off on Adreno 830. Check the fork's default.
+- [ ] Sleeping waits instead of `std::this_thread::yield` (GoW3 `3cd3cf15`, `f9e7c5d9`): revvv991
+      still yields in `vk_draw_pipe.h` (drain) and `vk_scheduler.cpp`. In GoW3, 55% of the GPU
+      command thread's samples were `sched_yield` in the draw-pipe drain.
+- [ ] Scudo `M_DECAY_TIME` (GoW3 `fad4e1fc`): not set in revvv991. In GoW3, ~11% of the GPU
+      command thread was madvise from freed pages faulted back.
+- [ ] Recycle draw-preparation submissions (GoW3 `c96372b0`), the GPU command thread backing off
+      when its queues only poll waits (`8bcfabb2`: 86% of a core at a 60 FPS cap), draw workers
+      skipping draws the GPU thread passed (`62206f00`): check whether revvv991's staged pipeline
+      has the same patterns before porting.
+- [ ] Present: skip the full-screen clear when the frame covers the display buffer (GoW3
+      `eaa6e93e`; revvv991 clears every frame in `vk_presenter.cpp`), direct present (`09a2fc7e`,
+      `df675aac`, `bb6f4808`), display buffers at the scene's size without an upscaler (`25e349bf`).
+- [ ] RCAS at native size without the 1:1 EASU pass (GoW3 `93c7a6b4`; same code in
+      `host_passes/fsr_pass.cpp`): matters only if RCAS is on.
+- [ ] Shader cache writer counter (GoW3 `de06a29b`): revvv991's `cache_storage.cpp ProcessIO`
+      has the same `num_requests` pattern; check it for the lost update that left GoW3's IO thread
+      spinning at 100%.
+- [ ] Framebuffer compression: Turnip turns UBWC off for mutable-format images without a
+      `VkImageFormatListCreateInfo` (GoW3 `17a16674`, `b7e99563`); revvv991 has no format lists.
+      **Off by default in GoW3 since `de06a29b`** (10 s GPU hangs with it on): port as a switch.
+- [ ] force_degamma through sRGB views instead of pow() in shaders (GoW3 `20ec1cee`); revvv991
+      still uses `ApplyForceDegamma`. Off by default in GoW3 (darker menu models): a switch.
+- [ ] Display refresh following the frame cap (GoW3 `d7e9b05c`, `02fc7c79`): revvv991's app does
+      not pick a display mode; at a 30 or 60 cap the panel may run at 120 Hz.
+- [ ] GPU profile labels for the display passes and present-queue timing (GoW3 `0db02022`), the
+      compute shader dump and GCN decoder (`11bdcb1d`, `3fc5fd78`), LRZ loss per render pass
+      (`b7e99563`): only what revvv991's own profiling lacks.
 
-## Step 3b: later GoW3 work (v21-v34, from the session on the owner's computer)
+## Step 4: Adreno work open in both ports
 
-General engine changes (read each commit message: they carry the measurements and the reasons):
+- [ ] Render pass load/store ops: `vk_scheduler.cpp` loads every attachment unless clearing and
+      always stores. On a tiler each of these is a full-screen load or store.
+- [ ] Storage usage on every color image (`texture_cache/image.cpp`): costs compression unless the
+      format lists above are in.
+- [ ] Barriers that become a wait-for-idle on Turnip between small independent jobs.
 
-- [ ] `3cd3cf15`, `fad4e1fc`, `f9e7c5d9`: draw-pipe drains and host-copy waits sleep instead of
-      `sched_yield` (simpleperf: 55% of the GPU command thread was yielding); `M_DECAY_TIME` so
-      Scudo stops returning and re-faulting freed pages (~11% of that thread); lock-free guest
-      memory reads in a cached region.
-- [ ] `c96372b0`: recycle draw-preparation submissions and their 64 KiB chunks (~14% of the GPU
-      command thread in madvise).
-- [ ] `8bcfabb2`: the GPU command thread backs off when its queues only poll waits (86% of a core
-      spinning at a 60 FPS cap at 540p). Matters most at capped frame rates: heat.
-- [ ] `62206f00`: draw workers skip draws the GPU thread already passed; fetch shader parse
-      without a heap allocation.
-- [ ] `09a2fc7e`, `df675aac`, `bb6f4808`: direct present (post-process straight into a free display
-      buffer; a plain copy when the pass is an identity).
-- [ ] `25e349bf`: without an upscaler, the display buffers take the scene's size and SurfaceControl
-      scales them (a 1080p buffer for a 540p scene shaded 4x the pixels). Likely large for
-      Uncharted at 540p.
-- [ ] `17a16674`, `b7e99563`, `de06a29b`: framebuffer compression (UBWC) through view format lists,
-      and LRZ loss per render pass in the GPU profile. **Off by default since v34**: 10 s GPU hangs
-      seen only with it on. Port it as a switch and treat it as unproven.
-- [ ] `20ec1cee`: force_degamma through sRGB image views instead of pow() in shaders; off by
-      default with v34 (darker main menu models). Same caution.
-- [ ] `de06a29b`: shader cache writer lost-update fix (the IO thread spun at 100% after a cache
-      version bump: 7 FPS). Port this one in any case if the fork has `Storage::ProcessIO`.
-- [ ] `9bc80763`: PGO training with the Android (Clang) build.
+## Step 5: game-specific work
 
-GoW3-specific, for reference only: `896d0273` (alias collapse for one GoW3 image), `4d6baa20`
-(CPU light probes on by default).
-
-## Step 4: Adreno-specific general work (not done in GoW3 yet)
-
-- [ ] Image compression (UBWC): see Step 3b (done in GoW3 as a switch, with open hangs).
-- [ ] Render pass load/store ops (`vk_scheduler.cpp` `BeginRendering`): always `eLoad`/`eStore`
-      unless clearing. On a tiler each pass then loads and stores its attachments in full.
-      Track which attachments a pass fully overwrites and which are never read after.
-- [ ] Barriers: Turnip turns many barriers into a wait-for-idle; batch them where consecutive work
-      is independent.
-
-## Step 5: game-specific work (after Step 2 says where the time goes)
-
-GoW3 examples of what this looked like: effect-disabling patches (`patches/*.xml`), the CPU path
-for a small compute shader (`58170f4f`, `vk_light_probe_hle.cpp`: decode the shader from the dump,
-port its math exactly, keep it behind a live switch), and removing a redundant display pass.
+After Step 2. GoW3 examples: effect patches (`patches/`), a small compute shader done on the CPU
+(GoW3 `58170f4f`, `vk_light_probe_hle.cpp`: decode the shader from a dump, port its math exactly,
+keep it behind a live switch), a redundant alias copy retired (`896d0273`). revvv991 already has
+its own of this kind (batched skinning, small-readback gating).
 
 ## Pitfalls met in the GoW3 work
 
@@ -134,10 +131,7 @@ port its math exactly, keep it behind a live switch), and removing a redundant d
 - On Bionic, `sched_getaffinity` leaves the tail of `cpu_set_t` uninitialized: zero it and
   compare core by core.
 - userfaultfd write-protection is refused by the S25 Ultra's kernel (EINVAL at `UFFDIO_API`).
-- A transient glitch after an update (squares on the floor) went away on restart; rule that out
+- A transient glitch after an update (squares on the floor) went away on restart: rule that out
   before reverting a change.
-- After each build, reset the FSR submodule: `git -C gpu/third_party/fsr-vulkan checkout -- .`;
-  never commit the submodule pointer.
 - Sign every build with the same key, or Android refuses the update (an uninstall deletes saves).
-- Two "Sharpening" settings existed in GoW3 (the upscaler's, which does nothing with the upscaler
-  off, and the display's RCAS): check what the fork's settings actually control.
+- Measure on the phone with the phone cool: FPS falls about 25% within minutes at full load.
