@@ -49,7 +49,7 @@
     <string name="param_uffd_tracking">Faster GPU memory tracking (experimental)</string>
     <string name="param_cpu_light_probes">CPU light probes (experimental)</string>
     <string name="param_direct_present">Draw straight to the screen buffer (experimental)</string>
-    <string name="param_fb_compression">Framebuffer compression (experimental)</string>
+    <string name="param_fb_compression">Framebuffer compression</string>
     <string name="param_prep_workers">Draw preparation workers</string>
     <string name="param_option_prep_auto">Auto (4)</string>
     <string name="param_option_prep_1">1</string>

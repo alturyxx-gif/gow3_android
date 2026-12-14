@@ -48,7 +48,7 @@
     <string name="param_uffd_tracking">更快的 GPU 内存跟踪（实验性）</string>
     <string name="param_cpu_light_probes">CPU 光照探针（实验性）</string>
     <string name="param_direct_present">直接绘制到屏幕缓冲区（实验性）</string>
-    <string name="param_fb_compression">帧缓冲压缩（实验性）</string>
+    <string name="param_fb_compression">帧缓冲压缩</string>
     <string name="param_prep_workers">绘制准备线程数</string>
     <string name="param_option_prep_auto">自动（4）</string>
     <string name="param_option_prep_1">1</string>

@@ -291,7 +291,7 @@ internal object LaunchParams {
                 LaunchOption("0", R.string.param_option_off),
                 LaunchOption("1", R.string.param_option_on),
             ),
-            defaultValue = "0",
+            defaultValue = "1",
             descriptionRes = R.string.param_desc_fb_compression,
         ),
         LaunchParam(
